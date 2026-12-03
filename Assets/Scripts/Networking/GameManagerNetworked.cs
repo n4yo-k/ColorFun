@@ -8,10 +8,6 @@ using ColorFun.PowerUps;
 
 namespace ColorFun.Networking
 {
-    /// <summary>
-    /// Director autoritativo del MVP en Photon Fusion 2 (Host Mode).
-    /// Máquina de estados estricta: WaitingForPlayers -> Telegraphing -> Scramble -> Collapse -> GameOver.
-    /// </summary>
     public class GameManagerNetworked : NetworkBehaviour
     {
         public static GameManagerNetworked Instance { get; private set; }
@@ -43,9 +39,8 @@ namespace ColorFun.Networking
         [Header("Lobby Rules")]
         [SerializeField] private int minPlayersToStart = 2;
         [SerializeField] private bool allowSoloStartForTesting = true;
-        [SerializeField] private bool autoStartWhenAllReady = true;
+        [SerializeField] private bool autoStartWhenAllReady = false; // Apagado por defecto para que tú presiones Iniciar Partida
 
-        // --- Propiedades Sincronizadas en Red ---
         [Networked] public MatchState CurrentState { get; set; }
         [Networked] public BiomeType ActiveBiome { get; set; }
         [Networked] public TickTimer StateTimer { get; set; }
@@ -83,7 +78,6 @@ namespace ColorFun.Networking
         public NetworkArray<NetworkBool> PlayerAliveStates => _playerAliveStates;
 #endif
 
-        // Eventos locales para HUD, Audio y PowerUps
         public event Action<MatchState> OnMatchStateChanged;
         public event Action<BiomeType> OnBiomeChanged;
         public event Action<PlayerRef, string> OnWinnerDeclared;
@@ -105,16 +99,11 @@ namespace ColorFun.Networking
                 return;
             }
             Instance = this;
-
-            if (!_lobbyInitialized)
-            {
-                ResetPlayerSlotsToNone();
-            }
         }
 
         private void ResetPlayerSlotsToNone()
         {
-            if (ConnectedPlayers == null || PlayerReadyStates == null || PlayerAliveStates == null) return;
+            if (Object == null || !Object.IsValid) return;
             for (int i = 0; i < MaxPlayers; i++)
             {
                 ConnectedPlayers.Set(i, PlayerRef.None);
@@ -135,17 +124,15 @@ namespace ColorFun.Networking
             {
                 InitializeLobbyState();
 
-                // Garantizar registro del jugador Host local al iniciar (modo prueba o Host Mode)
-                if (Runner != null && Runner.LocalPlayer.IsValid && FindPlayerSlot(Runner.LocalPlayer) == -1)
+                // Registrar inmediatamente al Host local para que aparezca en el lobby (1 Jugador)
+                if (Runner != null && Runner.LocalPlayer.IsValid)
                 {
-                    if (FindAnyObjectByType<Player.PlayerNetworkController>() != null)
-                    {
-                        RegisterPlayer(Runner.LocalPlayer, "Host (Tú)");
-                    }
+                    RegisterPlayer(Runner.LocalPlayer, "Host (Tú)");
                 }
             }
 
             ApplyBiomeVisuals(ActiveBiome);
+            OnLobbyUpdated?.Invoke();
         }
 
         private void InitializeLobbyState()
@@ -159,11 +146,7 @@ namespace ColorFun.Networking
             StateTimer = TickTimer.None;
             CurrentStateTotalDuration = 0f;
 
-            if (!_lobbyInitialized)
-            {
-                ResetPlayerSlotsToNone();
-            }
-
+            ResetPlayerSlotsToNone();
             RecalculatePlayerCounts();
 
             if (tileGrid != null) tileGrid.ResetGridForLobby();
@@ -205,7 +188,7 @@ namespace ColorFun.Networking
 
         public void UnregisterPlayer(PlayerRef player)
         {
-            if (!Object.HasStateAuthority || !player.IsValid) return;
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority || !player.IsValid) return;
 
             int slot = FindPlayerSlot(player);
             if (slot == -1) return;
@@ -229,6 +212,11 @@ namespace ColorFun.Networking
             if (CurrentState != MatchState.WaitingForPlayers) return;
 
             int slot = FindPlayerSlot(sender);
+            if (slot == -1)
+            {
+                RegisterPlayer(sender);
+                slot = FindPlayerSlot(sender);
+            }
             if (slot == -1) return;
 
             PlayerReadyStates.Set(slot, !PlayerReadyStates[slot]);
@@ -255,8 +243,9 @@ namespace ColorFun.Networking
             if (CurrentState != MatchState.WaitingForPlayers) return;
             if (!CanStartMatch()) return;
 
-            if (allowSoloStartForTesting && ConnectedPlayersCount == 1 && Runner.LocalPlayer.IsValid)
+            if (allowSoloStartForTesting && ConnectedPlayersCount <= 1 && Runner.LocalPlayer.IsValid)
             {
+                if (FindPlayerSlot(Runner.LocalPlayer) == -1) RegisterPlayer(Runner.LocalPlayer, "Host (Tú)");
                 int slot = FindPlayerSlot(Runner.LocalPlayer);
                 if (slot != -1) PlayerReadyStates.Set(slot, true);
             }
@@ -266,7 +255,7 @@ namespace ColorFun.Networking
 
         public bool CanStartMatch()
         {
-            if (Runner == null || Object == null || !Object.IsValid || ConnectedPlayers == null || PlayerReadyStates == null)
+            if (Runner == null || Object == null || !Object.IsValid)
                 return false;
 
             int connected = 0;
@@ -280,7 +269,7 @@ namespace ColorFun.Networking
             }
 
             // En modo prueba local con 1 solo jugador (Host), permitir iniciar directamente
-            if (allowSoloStartForTesting && connected == 1)
+            if (allowSoloStartForTesting && connected <= 1)
                 return true;
 
             return connected >= minPlayersToStart && ready == connected;
@@ -288,13 +277,14 @@ namespace ColorFun.Networking
 
         public bool IsPlayerReady(PlayerRef player)
         {
+            if (Object == null || !Object.IsValid) return false;
             int slot = FindPlayerSlot(player);
             return slot != -1 && PlayerReadyStates[slot];
         }
 
         public void ReportPlayerEliminated(PlayerRef player)
         {
-            if (!Object.HasStateAuthority) return;
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
             if (CurrentState == MatchState.WaitingForPlayers || CurrentState == MatchState.GameOver) return;
 
             int slot = FindPlayerSlot(player);
@@ -308,7 +298,7 @@ namespace ColorFun.Networking
 
         public void HostRestartMatch(bool returnToLobby = false)
         {
-            if (!Object.HasStateAuthority) return;
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
 
             WinnerPlayer = PlayerRef.None;
             WinnerName = string.Empty;
@@ -472,7 +462,6 @@ namespace ColorFun.Networking
             float remaining = StateTimer.RemainingTime(Runner) ?? 0f;
             float elapsed = CurrentStateTotalDuration - remaining;
 
-            // Fase previa de 0.8s: temblor y cambio de material/emisión antes de caer/desactivarse
             if (!_collapseFallTriggeredThisRound && elapsed >= preCollapseWarningDuration)
             {
                 _collapseFallTriggeredThisRound = true;
@@ -641,7 +630,7 @@ namespace ColorFun.Networking
 
         private int FindPlayerSlot(PlayerRef player)
         {
-            if (ConnectedPlayers == null) return -1;
+            if (Object == null || !Object.IsValid) return -1;
             for (int i = 0; i < MaxPlayers; i++)
             {
                 if (ConnectedPlayers[i] == player) return i;
@@ -651,7 +640,7 @@ namespace ColorFun.Networking
 
         private void RecalculatePlayerCounts()
         {
-            if (ConnectedPlayers == null || PlayerAliveStates == null) return;
+            if (Object == null || !Object.IsValid) return;
             int connected = 0;
             int living = 0;
             for (int i = 0; i < MaxPlayers; i++)

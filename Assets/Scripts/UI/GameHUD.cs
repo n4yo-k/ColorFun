@@ -11,11 +11,6 @@ using ColorFun.Player;
 
 namespace ColorFun.UI
 {
-    /// <summary>
-    /// HUD MVP conectado a las propiedades [Networked] de Fusion 2.
-    /// Gestiona Lobby (Ready + Bioma), HUD de partida (Color objetivo, barra pulsante últimos 1.5s, vivos, slot de power-up),
-    /// Modo Fantasma, overlay de Niebla Trolling (1.2s), Podio de GameOver y hooks de AudioSource.
-    /// </summary>
     public class GameHUD : MonoBehaviour
     {
         public static GameHUD Instance { get; private set; }
@@ -103,6 +98,11 @@ namespace ColorFun.UI
             }
             Instance = this;
 
+            // Evita superposición de paneles antes de que la red inicialice
+            if (lobbyPanelRoot != null) lobbyPanelRoot.SetActive(true);
+            if (gameplayHudRoot != null) gameplayHudRoot.SetActive(false);
+            if (podiumPanelRoot != null) podiumPanelRoot.SetActive(false);
+
             if (trollingMistCanvasGroup != null)
             {
                 trollingMistCanvasGroup.alpha = 0f;
@@ -160,8 +160,6 @@ namespace ColorFun.UI
             {
                 tileGrid.OnSafeColorAnnounced -= HandleSafeColorAnnounced;
             }
-
-            UnbindLocalPlayerEvents();
         }
 
         private void BindButtons()
@@ -181,6 +179,7 @@ namespace ColorFun.UI
                 BindSceneReferences();
             }
 
+            // Guarda estricta: no procesar HUD si la red no está spawneada
             if (gameManager == null || gameManager.Object == null || !gameManager.Object.IsValid)
                 return;
 
@@ -197,7 +196,7 @@ namespace ColorFun.UI
         {
             if (_localPlayer == null)
             {
-                PlayerNetworkController[] players = FindObjectsByType<PlayerNetworkController>();
+                PlayerNetworkController[] players = FindObjectsByType<PlayerNetworkController>(FindObjectsSortMode.None);
                 for (int i = 0; i < players.Length; i++)
                 {
                     if (players[i] != null && players[i].HasInputAuthority)
@@ -211,7 +210,7 @@ namespace ColorFun.UI
 
             if (_localGhost == null && _localPlayer != null && !_localPlayer.IsAlive)
             {
-                GhostNetworkController[] ghosts = FindObjectsByType<GhostNetworkController>();
+                GhostNetworkController[] ghosts = FindObjectsByType<GhostNetworkController>(FindObjectsSortMode.None);
                 for (int i = 0; i < ghosts.Length; i++)
                 {
                     if (ghosts[i] != null && ghosts[i].HasInputAuthority)
@@ -231,12 +230,6 @@ namespace ColorFun.UI
             player.OnPlayerEliminated += () => PlaySfx(eliminationSfx);
         }
 
-        private void UnbindLocalPlayerEvents()
-        {
-            if (_localPlayer == null) return;
-            _localPlayer.OnTacklePerformed -= () => PlaySfx(tackleSfx);
-        }
-
         private void UpdateMatchHud()
         {
             MatchState state = gameManager.CurrentState;
@@ -250,10 +243,10 @@ namespace ColorFun.UI
             if (state == MatchState.GameOver) return;
 
             if (roundNumberText != null)
-                roundNumberText.text = $"Ronda {gameManager.CurrentRoundNumber}";
+                roundNumberText.text = \$"Ronda {gameManager.CurrentRoundNumber}";
 
             if (livingPlayersText != null)
-                livingPlayersText.text = $"Vivos: {gameManager.LivingPlayersCount}/{gameManager.ConnectedPlayersCount}";
+                livingPlayersText.text = \$"Vivos: {gameManager.LivingPlayersCount}/{gameManager.ConnectedPlayersCount}";
 
             if (stateBannerText != null)
             {
@@ -270,7 +263,7 @@ namespace ColorFun.UI
             float normalized = gameManager.GetRemainingStateNormalized();
 
             if (timerText != null)
-                timerText.text = $"{remaining:0.0}s";
+                timerText.text = \$"{remaining:0.0}s";
 
             if (timerBar != null)
             {
@@ -322,7 +315,7 @@ namespace ColorFun.UI
             }
 
             if (powerUpChargesText != null)
-                powerUpChargesText.text = $"x{_localPlayer.PowerUpCharges}";
+                powerUpChargesText.text = \$"x{_localPlayer.PowerUpCharges}";
 
             if (powerUpIconImage != null)
             {
@@ -345,7 +338,7 @@ namespace ColorFun.UI
             if (!isGhost || _localGhost == null) return;
 
             if (ghostEctoplasmText != null)
-                ghostEctoplasmText.text = $"Ectoplasma: {_localGhost.EctoplasmCount}/{GhostNetworkController.EctoplasmRequired}";
+                ghostEctoplasmText.text = \$"Ectoplasma: {_localGhost.EctoplasmCount}/{GhostNetworkController.EctoplasmRequired}";
 
             if (ghostSabotageReadyBadge != null)
                 ghostSabotageReadyBadge.SetActive(_localGhost.HasTrollingMist);
@@ -423,7 +416,7 @@ namespace ColorFun.UI
             RefreshPanelVisibility();
             if (winnerText != null)
             {
-                winnerText.text = $"🏆 GANADOR: {winnerDisplayName}";
+                winnerText.text = \$"🏆 GANADOR: {winnerDisplayName}";
             }
         }
 
@@ -442,7 +435,6 @@ namespace ColorFun.UI
         private void RefreshLobbyUI()
         {
             if (gameManager == null || gameManager.Object == null || !gameManager.Object.IsValid) return;
-            if (gameManager.ConnectedPlayers == null || gameManager.PlayerReadyStates == null) return;
 
             if (lobbyBiomeText != null)
                 lobbyBiomeText.text = gameManager.ActiveBiome == BiomeType.Ice ? "Bioma: Hielo (Resbaladizo)" : "Bioma: Lava";
@@ -457,12 +449,12 @@ namespace ColorFun.UI
                     if (!p.IsValid) continue;
                     count++;
                     string readyMark = gameManager.PlayerReadyStates[i] ? "✔ LISTO" : "⏳ ESPERANDO";
-                    _lobbyBuilder.AppendLine($"{p} — {readyMark}");
+                    _lobbyBuilder.AppendLine(\$"Jugador {p.PlayerId + 1} — {readyMark}");
                 }
-                lobbyPlayersListText.text = count > 0 ? _lobbyBuilder.ToString() : "Esperando jugadores...";
+                lobbyPlayersListText.text = count > 0 ? _lobbyBuilder.ToString() : "Conectando Host...";
             }
 
-            if (readyButtonLabel != null && gameManager.Runner != null)
+            if (readyButtonLabel != null && gameManager.Runner != null && gameManager.Runner.LocalPlayer.IsValid)
             {
                 bool isReady = gameManager.IsPlayerReady(gameManager.Runner.LocalPlayer);
                 readyButtonLabel.text = isReady ? "Cancelar Ready" : "¡LISTO!";
@@ -481,7 +473,7 @@ namespace ColorFun.UI
 
         private void OnReadyClicked()
         {
-            if (gameManager == null || gameManager.Runner == null) return;
+            if (gameManager == null || gameManager.Runner == null || !gameManager.Runner.LocalPlayer.IsValid) return;
             gameManager.RPC_ToggleReady(gameManager.Runner.LocalPlayer);
         }
 

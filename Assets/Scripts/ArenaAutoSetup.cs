@@ -9,10 +9,6 @@ using ColorFun.UI;
 
 namespace ColorFun
 {
-    /// <summary>
-    /// Director modular de escena para ColorFun MVP.
-    /// Vincula las referencias serializadas de la escena sin instanciar primitivas procedurales en runtime.
-    /// </summary>
     public class ArenaAutoSetup : MonoBehaviour
     {
         [Header("Modular Scene References")]
@@ -23,9 +19,15 @@ namespace ColorFun
         [SerializeField] private PowerUpSpawnerNetworked powerUpSpawner;
         [SerializeField] private GameHUD gameHud;
 
+        [Header("3D Environment Props (Arrastra aquí frostisland)")]
+        [SerializeField] private GameObject[] environmentDecorations;
+        [SerializeField] private float decorationRingRadius = 24f;
+        [SerializeField] private int decorationCount = 6;
+
         private void Awake()
         {
             ValidateSceneWiring();
+            SpawnPerimeterDecorations();
         }
 
         [ContextMenu("Validar Conexiones MVP")]
@@ -41,6 +43,34 @@ namespace ColorFun
             {
                 inputProvider = networkRunner.GetComponent<FusionInputProvider>()
                     ?? networkRunner.gameObject.AddComponent<FusionInputProvider>();
+            }
+        }
+
+        private void SpawnPerimeterDecorations()
+        {
+            if (environmentDecorations == null || environmentDecorations.Length == 0) return;
+
+            Transform holder = new GameObject("Environment_Decorations").transform;
+            holder.SetParent(transform);
+
+            for (int i = 0; i < decorationCount; i++)
+            {
+                GameObject prefab = environmentDecorations[i % environmentDecorations.Length];
+                if (prefab == null) continue;
+
+                float angle = i * Mathf.PI * 2f / decorationCount;
+                Vector3 pos = new Vector3(
+                    Mathf.Cos(angle) * decorationRingRadius,
+                    Random.Range(-3.5f, 1.5f),
+                    Mathf.Sin(angle) * decorationRingRadius
+                );
+
+                GameObject instance = Instantiate(prefab, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), holder);
+                // Desactivar colliders decorativos para no interferir con la arena
+                foreach (Collider col in instance.GetComponentsInChildren<Collider>())
+                {
+                    col.enabled = false;
+                }
             }
         }
     }

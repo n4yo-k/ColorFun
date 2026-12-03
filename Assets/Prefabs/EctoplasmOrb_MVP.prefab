@@ -12,7 +12,6 @@ GameObject:
   - component: {fileID: 2544733382369899341}
   - component: {fileID: 3490004160389203798}
   - component: {fileID: 2519824224569630657}
-  - component: {fileID: 6822588478272880742}
   - component: {fileID: 3102384055990319339}
   m_Layer: 0
   m_Name: EctoplasmOrb_MVP
@@ -114,18 +113,6 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!114 &6822588478272880742
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3608050286741716341}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Fusion.NetworkObject
 --- !u!114 &3102384055990319339
 MonoBehaviour:
   m_ObjectHideFlags: 0

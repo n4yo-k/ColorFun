@@ -99,7 +99,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7176936518944322740}
-  - component: {fileID: 6286875489992820738}
   - component: {fileID: 5141686676300737857}
   - component: {fileID: 7201189543648196123}
   m_Layer: 0
@@ -127,18 +126,6 @@ Transform:
   - {fileID: 1411907309742114534}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &6286875489992820738
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3979345684712463507}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Fusion.NetworkObject
 --- !u!135 &5141686676300737857
 SphereCollider:
   m_ObjectHideFlags: 0

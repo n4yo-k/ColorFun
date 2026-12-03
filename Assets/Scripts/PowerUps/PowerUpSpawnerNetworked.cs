@@ -20,6 +20,11 @@ namespace ColorFun.PowerUps
         [SerializeField] private NetworkPrefabRef powerUpOrbPrefab;
         [SerializeField] private NetworkPrefabRef ectoplasmOrbPrefab;
 
+        [Header("Power-Up Visual Prefabs (también disponibles localmente en clientes)")]
+        [SerializeField] private GameObject blasterVisualPrefab;
+        [SerializeField] private GameObject hammerVisualPrefab;
+        [SerializeField] private GameObject venomVisualPrefab;
+
         [Header("Spawn Rules")]
         [SerializeField] private int powerUpsPerRound = 2;
         [SerializeField] private int ectoplasmOrbsPerRound = 4;
@@ -48,6 +53,17 @@ namespace ColorFun.PowerUps
             ClearAllSpawnedEntities();
             SpawnPowerUpOrbs();
             SpawnEctoplasmOrbs();
+        }
+
+        public GameObject GetVisualPrefabFor(PowerUpType type)
+        {
+            return type switch
+            {
+                PowerUpType.IndustrialBlower => blasterVisualPrefab,
+                PowerUpType.BounceHammer => hammerVisualPrefab,
+                PowerUpType.SlimeBomb => venomVisualPrefab,
+                _ => null
+            };
         }
 
         private void SpawnPowerUpOrbs()

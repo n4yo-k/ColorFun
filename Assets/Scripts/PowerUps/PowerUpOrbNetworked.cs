@@ -20,6 +20,9 @@ namespace ColorFun.PowerUps
 
         [Header("Modular Visual Slots (Fallback si BiomeConfig no define prefab)")]
         [SerializeField] private Transform visualMountRoot;
+        [SerializeField] private GameObject blasterVisualPrefab;
+        [SerializeField] private GameObject hammerVisualPrefab;
+        [SerializeField] private GameObject venomVisualPrefab;
         [SerializeField] private GameObject defaultBlowerVisual;
         [SerializeField] private GameObject defaultHammerVisual;
         [SerializeField] private GameObject defaultSlimeVisual;
@@ -28,7 +31,7 @@ namespace ColorFun.PowerUps
         [Networked] public BiomeType ActiveBiomeVisual { get; set; }
         [Networked] public NetworkBool IsCollected { get; set; }
 
-        private Vector3 _basePosition;
+        private Transform _visualMount;
         private GameObject _runtimeBiomeVisual;
         private ChangeDetector _changeDetector;
 
@@ -37,7 +40,6 @@ namespace ColorFun.PowerUps
             AssignedType = type;
             ActiveBiomeVisual = biome;
             IsCollected = false;
-            _basePosition = spawnPosition;
             transform.position = spawnPosition;
             RefreshVisual();
         }
@@ -45,7 +47,6 @@ namespace ColorFun.PowerUps
         public override void Spawned()
         {
             _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
-            _basePosition = transform.position;
             RefreshVisual();
         }
 
@@ -64,9 +65,7 @@ namespace ColorFun.PowerUps
 
             if (IsCollected) return;
 
-            float yOffset = Mathf.Sin(Time.time * bobbingSpeed) * bobbingHeight;
-            transform.position = _basePosition + Vector3.up * (yOffset + 0.85f);
-            transform.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.World);
+            AnimateVisual();
         }
 
         private void OnTriggerEnter(Collider other)
@@ -114,8 +113,7 @@ namespace ColorFun.PowerUps
             GameObject biomePrefab = ResolveBiomeVisualPrefab();
             if (biomePrefab != null)
             {
-                Transform mount = visualMountRoot != null ? visualMountRoot : transform;
-                _runtimeBiomeVisual = Instantiate(biomePrefab, mount);
+                _runtimeBiomeVisual = Instantiate(biomePrefab, GetVisualMount());
                 _runtimeBiomeVisual.transform.localPosition = Vector3.zero;
                 _runtimeBiomeVisual.transform.localRotation = Quaternion.identity;
                 return;
@@ -141,15 +139,68 @@ namespace ColorFun.PowerUps
                 ? GameManagerNetworked.Instance.GetActiveBiomeConfig()
                 : null;
 
-            if (config == null) return null;
-
-            return AssignedType switch
+            GameObject biomePrefab = config == null ? null : AssignedType switch
             {
                 PowerUpType.IndustrialBlower => config.blowerVisualPrefab,
                 PowerUpType.BounceHammer => config.hammerVisualPrefab,
                 PowerUpType.SlimeBomb => config.slimeVisualPrefab,
                 _ => null
             };
+
+            if (biomePrefab != null) return biomePrefab;
+
+            GameObject assignedPrefab = AssignedType switch
+            {
+                PowerUpType.IndustrialBlower => blasterVisualPrefab,
+                PowerUpType.BounceHammer => hammerVisualPrefab,
+                PowerUpType.SlimeBomb => venomVisualPrefab,
+                _ => null
+            };
+
+            if (assignedPrefab != null) return assignedPrefab;
+
+            PowerUpSpawnerNetworked spawner = FindAnyObjectByType<PowerUpSpawnerNetworked>();
+            return spawner != null ? spawner.GetVisualPrefabFor(AssignedType) : null;
+        }
+
+        private Transform GetVisualMount()
+        {
+            if (visualMountRoot == null)
+            {
+                GameObject mount = new GameObject("VisualMount");
+                visualMountRoot = mount.transform;
+                visualMountRoot.SetParent(transform, false);
+            }
+
+            _visualMount = visualMountRoot;
+            return _visualMount;
+        }
+
+        private void AnimateVisual()
+        {
+            Transform mount = _visualMount != null ? _visualMount : visualMountRoot;
+            if (mount != null)
+            {
+                float yOffset = Mathf.Sin(Time.time * bobbingSpeed) * bobbingHeight;
+                mount.localPosition = Vector3.up * (0.85f + yOffset);
+                mount.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.Self);
+                return;
+            }
+
+            GameObject activeFallback = AssignedType switch
+            {
+                PowerUpType.IndustrialBlower => defaultBlowerVisual,
+                PowerUpType.BounceHammer => defaultHammerVisual,
+                PowerUpType.SlimeBomb => defaultSlimeVisual,
+                _ => null
+            };
+
+            if (activeFallback != null)
+            {
+                float yOffset = Mathf.Sin(Time.time * bobbingSpeed) * bobbingHeight;
+                activeFallback.transform.localPosition = Vector3.up * (0.85f + yOffset);
+                activeFallback.transform.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.Self);
+            }
         }
     }
 }

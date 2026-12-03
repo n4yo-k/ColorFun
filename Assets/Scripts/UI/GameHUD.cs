@@ -243,10 +243,10 @@ namespace ColorFun.UI
             if (state == MatchState.GameOver) return;
 
             if (roundNumberText != null)
-                roundNumberText.text = \$"Ronda {gameManager.CurrentRoundNumber}";
+                roundNumberText.text = $"Ronda {gameManager.CurrentRoundNumber}";
 
             if (livingPlayersText != null)
-                livingPlayersText.text = \$"Vivos: {gameManager.LivingPlayersCount}/{gameManager.ConnectedPlayersCount}";
+                livingPlayersText.text = $"Vivos: {gameManager.LivingPlayersCount}/{gameManager.ConnectedPlayersCount}";
 
             if (stateBannerText != null)
             {
@@ -263,7 +263,7 @@ namespace ColorFun.UI
             float normalized = gameManager.GetRemainingStateNormalized();
 
             if (timerText != null)
-                timerText.text = \$"{remaining:0.0}s";
+                timerText.text = $"{remaining:0.0}s";
 
             if (timerBar != null)
             {
@@ -315,7 +315,7 @@ namespace ColorFun.UI
             }
 
             if (powerUpChargesText != null)
-                powerUpChargesText.text = \$"x{_localPlayer.PowerUpCharges}";
+                powerUpChargesText.text = $"x{_localPlayer.PowerUpCharges}";
 
             if (powerUpIconImage != null)
             {
@@ -338,7 +338,7 @@ namespace ColorFun.UI
             if (!isGhost || _localGhost == null) return;
 
             if (ghostEctoplasmText != null)
-                ghostEctoplasmText.text = \$"Ectoplasma: {_localGhost.EctoplasmCount}/{GhostNetworkController.EctoplasmRequired}";
+                ghostEctoplasmText.text = $"Ectoplasma: {_localGhost.EctoplasmCount}/{GhostNetworkController.EctoplasmRequired}";
 
             if (ghostSabotageReadyBadge != null)
                 ghostSabotageReadyBadge.SetActive(_localGhost.HasTrollingMist);
@@ -416,7 +416,7 @@ namespace ColorFun.UI
             RefreshPanelVisibility();
             if (winnerText != null)
             {
-                winnerText.text = \$"🏆 GANADOR: {winnerDisplayName}";
+                winnerText.text = $"🏆 GANADOR: {winnerDisplayName}";
             }
         }
 
@@ -449,7 +449,7 @@ namespace ColorFun.UI
                     if (!p.IsValid) continue;
                     count++;
                     string readyMark = gameManager.PlayerReadyStates[i] ? "✔ LISTO" : "⏳ ESPERANDO";
-                    _lobbyBuilder.AppendLine(\$"Jugador {p.PlayerId + 1} — {readyMark}");
+                    _lobbyBuilder.AppendLine($"Jugador {p.PlayerId + 1} — {readyMark}");
                 }
                 lobbyPlayersListText.text = count > 0 ? _lobbyBuilder.ToString() : "Conectando Host...";
             }

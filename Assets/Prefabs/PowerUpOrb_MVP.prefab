@@ -164,8 +164,11 @@ MonoBehaviour:
   rotationSpeed: 90
   collectVfxPrefab: {fileID: 0}
   visualMountRoot: {fileID: 7176936518944322740}
+  blasterVisualPrefab: {fileID: 2597330560680070177, guid: be1a83c0c1a9ca6458eef73881153d6e, type: 3}
+  hammerVisualPrefab: {fileID: 2304530498630454587, guid: a6519172532639141b7c81c4428a582c, type: 3}
+  venomVisualPrefab: {fileID: 6154380717170609077, guid: 427407f52abbc9c4c887609c7376688b, type: 3}
   defaultBlowerVisual: {fileID: 1559400906525475980}
-  defaultHammerVisual: {fileID: 4845281479741407894}
+  defaultHammerVisual: {fileID: 2304530498630454587, guid: a6519172532639141b7c81c4428a582c, type: 3}
   defaultSlimeVisual: {fileID: 7340602175384975200}
 --- !u!1 &4845281479741407894
 GameObject:

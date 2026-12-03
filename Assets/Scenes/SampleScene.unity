@@ -607,7 +607,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9b85c7696874ba843b42e90fbef3650c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Grid.TileGridNetworked
-  tilePrefab: {fileID: 0}
+  tilePrefab: {fileID: 3579604423853628928, guid: 90c76a00ca221474f953db2da4afb7e4, type: 3}
   tilesParent: {fileID: 36308816}
   tileSize: 4.2
   tileSpacing: 0.16
@@ -958,7 +958,7 @@ MonoBehaviour:
     m_SelectedTrigger: Selected
     m_DisabledTrigger: Disabled
   m_Interactable: 1
-  m_TargetGraphic: {fileID: 0}
+  m_TargetGraphic: {fileID: 48678591}
   m_FillRect: {fileID: 962774094}
   m_HandleRect: {fileID: 0}
   m_Direction: 0
@@ -8155,6 +8155,11 @@ MonoBehaviour:
   tileGrid: {fileID: 36308815}
   powerUpSpawner: {fileID: 1017225044}
   gameHud: {fileID: 631580801}
+  environmentDecorations:
+  - {fileID: 7294392071779158, guid: 24391469f6cae8744a12247bc2d6f21e, type: 3}
+  decorationScale: 4
+  decorationRingRadius: 24
+  decorationCount: 6
 --- !u!4 &720198427
 Transform:
   m_ObjectHideFlags: 0
@@ -11653,6 +11658,7 @@ GameObject:
   - component: {fileID: 1017225045}
   - component: {fileID: 1017225044}
   - component: {fileID: 1017225047}
+  - component: {fileID: 1017225048}
   m_Layer: 0
   m_Name: Gameplay_Managers
   m_TagString: Untagged
@@ -11692,6 +11698,9 @@ MonoBehaviour:
     Prefab: {fileID: 3979345684712463507, guid: 45b332cdad53c7c44b4ee82ffc3b094b, type: 3}
   ectoplasmOrbPrefab:
     Prefab: {fileID: 3608050286741716341, guid: f793ca473a40c364c88f08a8de8de63b, type: 3}
+  blasterVisualPrefab: {fileID: 0}
+  hammerVisualPrefab: {fileID: 0}
+  venomVisualPrefab: {fileID: 0}
   powerUpsPerRound: 2
   ectoplasmOrbsPerRound: 4
   ectoplasmMinHeight: 2.2
@@ -11753,6 +11762,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Networking.FusionInputProvider
   targetRunner: {fileID: 1017225046}
+--- !u!114 &1017225048
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1017225040}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 1213374495}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Fusion.NetworkObject
 --- !u!1 &1024600387
 GameObject:
   m_ObjectHideFlags: 0
@@ -12901,6 +12922,21 @@ MonoBehaviour:
   braking: 25
   maxSpeed: 8
   rotationSpeed: 15
+--- !u!115 &1213374495
+MonoScript:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  serializedVersion: 7
+  m_DefaultReferences: {}
+  m_Icon: {fileID: 0}
+  m_Type: 0
+  m_ExecutionOrder: 0
+  m_ClassName: NetworkObject
+  m_Namespace: Fusion
+  m_AssemblyName: Assembly-CSharp
 --- !u!1 &1226080337
 GameObject:
   m_ObjectHideFlags: 0
@@ -18929,8 +18965,10 @@ Material:
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
-  stringTagMap: {}
-  disabledShaderPasses: []
+  stringTagMap:
+    RenderType: Opaque
+  disabledShaderPasses:
+  - MOTIONVECTORS
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
@@ -19027,7 +19065,7 @@ Material:
     - _ZWrite: 1
     m_Colors:
     - _BaseColor: {r: 0.12, g: 0.12, b: 0.16, a: 1}
-    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _Color: {r: 0.11999995, g: 0.11999995, b: 0.15999997, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []

@@ -165,8 +165,9 @@ namespace ColorFun.PowerUps
 
         private Transform GetVisualMount()
         {
-            if (visualMountRoot == null)
+            if (visualMountRoot == null || visualMountRoot == transform || !visualMountRoot.IsChildOf(transform))
             {
+                // Evita animar por accidente el objeto de red en prefabs antiguos.
                 GameObject mount = new GameObject("VisualMount");
                 visualMountRoot = mount.transform;
                 visualMountRoot.SetParent(transform, false);

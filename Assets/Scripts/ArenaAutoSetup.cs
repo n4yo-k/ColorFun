@@ -21,6 +21,7 @@ namespace ColorFun
 
         [Header("3D Environment Props (Arrastra aquí frostisland)")]
         [SerializeField] private GameObject[] environmentDecorations;
+        [SerializeField, Min(0.1f)] private float decorationScale = 4f;
         [SerializeField] private float decorationRingRadius = 24f;
         [SerializeField] private int decorationCount = 6;
 
@@ -66,6 +67,8 @@ namespace ColorFun
                 );
 
                 GameObject instance = Instantiate(prefab, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), holder);
+                instance.transform.localScale *= decorationScale;
+
                 // Desactivar colliders decorativos para no interferir con la arena
                 foreach (Collider col in instance.GetComponentsInChildren<Collider>())
                 {

@@ -1,128 +1,117 @@
 using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
+using ColorFun.Core;
 using ColorFun.Grid;
-using ColorFun.Biomes;
+using ColorFun.Networking;
 
 namespace ColorFun.PowerUps
 {
     /// <summary>
-    /// Generador de orbes de Power-Ups controlado autoritativamente por el Host.
-    /// Spawnea orbes en casillas neutrales durante la fase de Respiro.
+    /// Spawner autoritativo de Power-Ups y Orbes de Ectoplasma sobre la arena.
+    /// Usa estrictamente Runner.Spawn / Runner.Despawn con prefabs serializados.
     /// </summary>
     public class PowerUpSpawnerNetworked : NetworkBehaviour
     {
-        private static readonly PowerUpType[] AcidPowerUps =
+        [Header("Scene References")]
+        [SerializeField] private TileGridNetworked tileGrid;
+
+        [Header("Networked Prefabs (Asignar en Inspector)")]
+        [SerializeField] private NetworkPrefabRef powerUpOrbPrefab;
+        [SerializeField] private NetworkPrefabRef ectoplasmOrbPrefab;
+
+        [Header("Spawn Rules")]
+        [SerializeField] private int powerUpsPerRound = 2;
+        [SerializeField] private int ectoplasmOrbsPerRound = 4;
+        [SerializeField] private float ectoplasmMinHeight = 2.2f;
+        [SerializeField] private float ectoplasmMaxHeight = 5.5f;
+        [SerializeField] private float ectoplasmArenaHalfExtent = 12f;
+
+        private static readonly PowerUpType[] MvpPowerUps =
         {
             PowerUpType.IndustrialBlower,
-            PowerUpType.SlimeBomb,
-            PowerUpType.TileOverrideHack,
-            PowerUpType.SpeedFruit
+            PowerUpType.BounceHammer,
+            PowerUpType.SlimeBomb
         };
 
-        private static readonly PowerUpType[] LavaPowerUps =
+        private readonly List<NetworkObject> _spawnedObjects = new List<NetworkObject>();
+
+        public override void Spawned()
         {
-            PowerUpType.GiantBounceHammer,
-            PowerUpType.DisplacementLaser,
-            PowerUpType.SpeedFruit,
-            PowerUpType.SlowdownCannon
-        };
+            if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
+        }
 
-        private static readonly PowerUpType[] AbyssPowerUps =
+        public void SpawnRoundEntities()
         {
-            PowerUpType.RepulsorMagnet,
-            PowerUpType.DisplacementLaser,
-            PowerUpType.TileOverrideHack,
-            PowerUpType.SlowdownCannon
-        };
+            if (!Object.HasStateAuthority) return;
 
-        [Header("References")]
-        [SerializeField] private TileGridNetworked grid;
-        [SerializeField] private PowerUpOrbNetworked orbPrefab;
+            ClearAllSpawnedEntities();
+            SpawnPowerUpOrbs();
+            SpawnEctoplasmOrbs();
+        }
 
-        [Header("Spawn Settings")]
-        [SerializeField] private int orbsPerRound = 3;
-        [SerializeField] private List<PowerUpOrbNetworked> activeOrbs = new List<PowerUpOrbNetworked>();
-
-        public void SpawnRoundPowerUps()
+        private void SpawnPowerUpOrbs()
         {
-            if (!Object.HasStateAuthority || grid == null) return;
+            if (tileGrid == null || !powerUpOrbPrefab.IsValid) return;
 
-            // Limpia orbes anteriores
-            ClearAllOrbs();
+            BiomeType activeBiome = GameManagerNetworked.Instance != null
+                ? GameManagerNetworked.Instance.ActiveBiome
+                : BiomeType.Lava;
 
-            var availableTiles = new List<TileController>();
-            foreach (var tile in grid.Tiles)
+            HashSet<TileController> usedTiles = new HashSet<TileController>();
+            for (int i = 0; i < powerUpsPerRound; i++)
             {
-                if (tile != null && tile.IsPhysicallyActive)
-                {
-                    availableTiles.Add(tile);
-                }
-            }
+                TileController tile = tileGrid.GetRandomActiveTile();
+                if (tile == null || !usedTiles.Add(tile)) continue;
 
-            if (availableTiles.Count == 0) return;
-
-            List<int> shuffledIndices = new List<int>();
-            for (int i = 0; i < availableTiles.Count; i++) shuffledIndices.Add(i);
-            for (int i = 0; i < shuffledIndices.Count; i++)
-            {
-                int r = Random.Range(i, shuffledIndices.Count);
-                int tmp = shuffledIndices[i];
-                shuffledIndices[i] = shuffledIndices[r];
-                shuffledIndices[r] = tmp;
-            }
-
-            int spawnCount = Mathf.Min(orbsPerRound, availableTiles.Count);
-            for (int i = 0; i < spawnCount; i++)
-            {
-                var tile = availableTiles[shuffledIndices[i]];
                 Vector3 spawnPos = tile.transform.position + Vector3.up * 0.5f;
+                PowerUpType chosenType = MvpPowerUps[Random.Range(0, MvpPowerUps.Length)];
 
-                PowerUpType randomType = GetBiomePowerUp();
+                NetworkObject spawned = Runner.Spawn(powerUpOrbPrefab, spawnPos, Quaternion.identity);
+                if (spawned == null) continue;
 
-                PowerUpOrbNetworked orbObj;
-                if (orbPrefab != null)
+                if (spawned.TryGetComponent(out PowerUpOrbNetworked orb))
                 {
-                    orbObj = Instantiate(orbPrefab, spawnPos, Quaternion.identity);
-                }
-                else
-                {
-                    GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    go.name = $"PowerUpOrb_{randomType}";
-                    go.transform.position = spawnPos;
-                    go.transform.localScale = Vector3.one * 0.65f;
-                    go.GetComponent<Collider>().isTrigger = true;
-                    orbObj = go.AddComponent<PowerUpOrbNetworked>();
+                    orb.InitializeOnHost(chosenType, activeBiome, spawnPos);
                 }
 
-                orbObj.Initialize(randomType, spawnPos);
-                activeOrbs.Add(orbObj);
+                _spawnedObjects.Add(spawned);
             }
         }
 
-        private PowerUpType GetBiomePowerUp()
+        private void SpawnEctoplasmOrbs()
         {
-            BiomeType biome = BiomeManager.Instance != null
-                ? BiomeManager.Instance.CurrentBiome
-                : BiomeType.ToxicAcid;
+            if (!ectoplasmOrbPrefab.IsValid) return;
 
-            PowerUpType[] biomePowerUps = biome switch
+            for (int i = 0; i < ectoplasmOrbsPerRound; i++)
             {
-                BiomeType.ScorchingLava => LavaPowerUps,
-                BiomeType.CosmicAbyss => AbyssPowerUps,
-                _ => AcidPowerUps
-            };
+                Vector3 spawnPos = new Vector3(
+                    Random.Range(-ectoplasmArenaHalfExtent, ectoplasmArenaHalfExtent),
+                    Random.Range(ectoplasmMinHeight, ectoplasmMaxHeight),
+                    Random.Range(-ectoplasmArenaHalfExtent, ectoplasmArenaHalfExtent)
+                );
 
-            return biomePowerUps[Random.Range(0, biomePowerUps.Length)];
+                NetworkObject spawned = Runner.Spawn(ectoplasmOrbPrefab, spawnPos, Quaternion.identity);
+                if (spawned != null)
+                {
+                    _spawnedObjects.Add(spawned);
+                }
+            }
         }
 
-        public void ClearAllOrbs()
+        public void ClearAllSpawnedEntities()
         {
-            foreach (var orb in activeOrbs)
+            if (!Object.HasStateAuthority) return;
+
+            for (int i = _spawnedObjects.Count - 1; i >= 0; i--)
             {
-                if (orb != null) Destroy(orb.gameObject);
+                NetworkObject netObj = _spawnedObjects[i];
+                if (netObj != null && Runner != null)
+                {
+                    Runner.Despawn(netObj);
+                }
             }
-            activeOrbs.Clear();
+            _spawnedObjects.Clear();
         }
     }
 }

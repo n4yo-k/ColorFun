@@ -14,15 +14,7 @@ namespace ColorFun.Hazards
     {
         private void Awake()
         {
-            hazardName = "Acid";
-        }
-    }
-
-    public class AbyssHazard : HazardBase
-    {
-        private void Awake()
-        {
-            hazardName = "Abyss";
+            hazardName = "Ácido";
         }
     }
 }

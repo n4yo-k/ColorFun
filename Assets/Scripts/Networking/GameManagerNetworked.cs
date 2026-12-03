@@ -1,595 +1,669 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
+using ColorFun.Core;
 using ColorFun.Grid;
-using ColorFun.Player;
 using ColorFun.PowerUps;
-using ColorFun.Biomes;
-using ColorFun.UI;
-using ColorFun.Ghost;
 
 namespace ColorFun.Networking
 {
-    public enum GamePhase : byte
-    {
-        LobbyWaiting = 0,
-        Phase1_Qualification = 1, // 8 -> 4 jugadores (8x8)
-        Phase2_SemiFinal = 2,     // 4 -> 2 jugadores (6x6 con desniveles/fakes)
-        Phase3_FinalDuel = 3,     // 2 -> 1 jugador (Plataforma reducida)
-        VictoryScreen = 4
-    }
-
-    public enum RoundMicroLoopState : byte
-    {
-        Idle = 0,
-        Telegraphing = 1,   // 1.5s: Anuncio del color objetivo
-        Scramble = 2,       // 3.5s - 5.0s: Carrera hacia el color
-        WarningFlicker = 3, // 0.8s: Parpadeo acelerado
-        Collapse = 4,       // 0.8s: Caída física de baldosas
-        Respiro = 5         // 2.0s: Regeneración y nuevos orbes
-    }
-
-    public enum ArenaRoundModifier : byte
-    {
-        Standard = 0,
-        IceDrift = 1,
-        BounceParty = 2,
-        ElectricPulse = 3,
-        SlimeRush = 4
-    }
-
     /// <summary>
-    /// Director general de partida en red con Photon Fusion 2 (Host Mode).
-    /// Coordina las fases del torneo, el micro-loop de la arena, el conteo de sobrevivientes
-    /// y el flujo de juego competitivo sin tiempos muertos.
+    /// Director autoritativo del MVP en Photon Fusion 2 (Host Mode).
+    /// Máquina de estados estricta: WaitingForPlayers -> Telegraphing -> Scramble -> Collapse -> GameOver.
     /// </summary>
     public class GameManagerNetworked : NetworkBehaviour
     {
         public static GameManagerNetworked Instance { get; private set; }
 
-        [Header("Scene References")]
-        [SerializeField] private TileGridNetworked grid;
+        [Header("Scene References (Modular)")]
+        [SerializeField] private TileGridNetworked tileGrid;
         [SerializeField] private PowerUpSpawnerNetworked powerUpSpawner;
+        [SerializeField] private MeshRenderer hazardPitRenderer;
+        [SerializeField] private Transform[] playerSpawnPoints;
 
-        [Header("Timing Balance (Exact GDD Phase 1 Loop)")]
+        [Header("Biomes (Configurables en Inspector)")]
+        [SerializeField] private BiomeConfigSO lavaBiomeConfig;
+        [SerializeField] private BiomeConfigSO iceBiomeConfig;
+        [SerializeField] private BiomeType initialBiome = BiomeType.Lava;
+
+        [Header("Fallback Biome Physics (Si no hay SO asignado)")]
+        [SerializeField] private float lavaAcceleration = 45f;
+        [SerializeField] private float lavaDeceleration = 26f;
+        [SerializeField] private float iceAcceleration = 22f;
+        [SerializeField] private float iceDeceleration = 3.2f;
+
+        [Header("MVP Timing (Segundos)")]
         [SerializeField] private float telegraphingDuration = 1.5f;
-        [SerializeField] private float scrambleDuration = 4.5f;
-        [SerializeField] private float warningFlickerDuration = 0.8f;
-        [SerializeField] private float collapseDuration = 0.8f;
-        [SerializeField] private float respiroDuration = 2.0f;
-        [SerializeField] private float semiFinalTelegraphingDuration = 1.2f;
-        [SerializeField] private float semiFinalScrambleDuration = 3.2f;
-        [SerializeField] private float semiFinalWarningDuration = 0.6f;
-        [SerializeField] private float semiFinalCollapseDuration = 0.7f;
-        [SerializeField] private float semiFinalRespiroDuration = 1.5f;
-        [SerializeField] private float finalTelegraphingDuration = 0.9f;
-        [SerializeField] private float finalScrambleDuration = 2.2f;
-        [SerializeField] private float finalWarningDuration = 0.4f;
-        [SerializeField] private float finalCollapseDuration = 0.5f;
-        [SerializeField] private float finalRespiroDuration = 1.2f;
+        [SerializeField] private float scrambleDuration = 4.0f;
+        [SerializeField] private float preCollapseWarningDuration = 0.8f;
+        [SerializeField] private float collapseFallDuration = 1.2f;
+        [SerializeField] private float postCollapseRecoveryDuration = 1.0f;
 
-        [Header("Runtime Players")]
-        [SerializeField] private List<PlayerNetworkController> registeredPlayers = new List<PlayerNetworkController>();
+        [Header("Lobby Rules")]
+        [SerializeField] private int minPlayersToStart = 2;
+        [SerializeField] private bool allowSoloStartForTesting = true;
+        [SerializeField] private bool autoStartWhenAllReady = true;
 
-        [Header("Single Player & Testing")]
-        [SerializeField] private bool singlePlayerTestMode = false;
+        // --- Propiedades Sincronizadas en Red ---
+        [Networked] public MatchState CurrentState { get; set; }
+        [Networked] public BiomeType ActiveBiome { get; set; }
+        [Networked] public TickTimer StateTimer { get; set; }
+        [Networked] public float CurrentStateTotalDuration { get; set; }
+        [Networked] public NetworkBool IsPreCollapseWarning { get; set; }
+        [Networked] public int CurrentRoundNumber { get; set; }
+        [Networked] public int LivingPlayersCount { get; set; }
+        [Networked] public int ConnectedPlayersCount { get; set; }
+        [Networked] public PlayerRef WinnerPlayer { get; set; }
+        [Networked] public NetworkString<_32> WinnerName { get; set; }
 
-        // Propiedades de Red
-        [Networked] public GamePhase CurrentPhase { get; set; } = GamePhase.Phase1_Qualification;
-        [Networked] public RoundMicroLoopState CurrentRoundState { get; set; } = RoundMicroLoopState.Idle;
-        [Networked] public float RoundTimer { get; set; }
-        [Networked] public int LivingPlayerCount { get; set; }
-        [Networked] public int CurrentRoundNumber { get; set; } = 1;
-        [Networked] public ArenaRoundModifier CurrentRoundModifier { get; set; }
+        public const int MaxPlayers = 8;
 
-        public bool IsPracticeMode => singlePlayerTestMode;
+#if FUSION_WEAVER || PHOTON_FUSION
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<PlayerRef> ConnectedPlayers => default;
 
-        public event Action<GamePhase> OnPhaseChanged;
-        public event Action<RoundMicroLoopState> OnRoundStateChanged;
-        public event Action<TileColorType> OnSafeColorAnnounced;
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<NetworkBool> PlayerReadyStates => default;
 
-        private Coroutine _loopRoutine;
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<NetworkBool> PlayerAliveStates => default;
+#else
+        private readonly NetworkArray<PlayerRef> _connectedPlayers = new NetworkArray<PlayerRef>(MaxPlayers);
+        private readonly NetworkArray<NetworkBool> _playerReadyStates = new NetworkArray<NetworkBool>(MaxPlayers);
+        private readonly NetworkArray<NetworkBool> _playerAliveStates = new NetworkArray<NetworkBool>(MaxPlayers);
+
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<PlayerRef> ConnectedPlayers => _connectedPlayers;
+
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<NetworkBool> PlayerReadyStates => _playerReadyStates;
+
+        [Networked, Capacity(MaxPlayers)]
+        public NetworkArray<NetworkBool> PlayerAliveStates => _playerAliveStates;
+#endif
+
+        // Eventos locales para HUD, Audio y PowerUps
+        public event Action<MatchState> OnMatchStateChanged;
+        public event Action<BiomeType> OnBiomeChanged;
+        public event Action<PlayerRef, string> OnWinnerDeclared;
+        public event Action OnCollapseWarningStarted;
+        public event Action OnCollapseFallStarted;
+        public event Action OnCleanMatchResetRequested;
+        public event Action OnLobbyUpdated;
+
+        private ChangeDetector _changeDetector;
+        private bool _collapseFallTriggeredThisRound;
+        private bool _lobbyInitialized;
+        private readonly Dictionary<PlayerRef, string> _playerNames = new Dictionary<PlayerRef, string>();
 
         private void Awake()
         {
-            if (Instance == null) Instance = this;
-
-            EnsureSinglePlayerSetup();
-        }
-
-        private void EnsureSinglePlayerSetup()
-        {
-            if (FindAnyObjectByType<BiomeManager>() == null)
+            if (Instance != null && Instance != this)
             {
-                gameObject.AddComponent<BiomeManager>();
+                Destroy(gameObject);
+                return;
             }
+            Instance = this;
 
-            if (FindAnyObjectByType<SinglePlayerTesterHUD>() == null)
+            if (!_lobbyInitialized)
             {
-                gameObject.AddComponent<SinglePlayerTesterHUD>();
-            }
-
-            if (FindAnyObjectByType<PlayerNetworkController>() == null)
-            {
-                CreateLocalTestPlayer();
+                ResetPlayerSlotsToNone();
             }
         }
 
-        private void CreateLocalTestPlayer()
+        private void ResetPlayerSlotsToNone()
         {
-            Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-
-            GameObject playerGo = new GameObject("Player_Local_Chibi");
-            playerGo.transform.position = new Vector3(0, 1.2f, 0);
-
-            var cc = playerGo.AddComponent<CharacterController>();
-            cc.radius = 0.45f;
-            cc.height = 1.6f;
-            cc.center = new Vector3(0, 0.8f, 0);
-
-            var pnc = playerGo.AddComponent<PlayerNetworkController>();
-
-            // Visuales Vivas Chibi-Gothic
-            GameObject liveRoot = new GameObject("LiveVisuals");
-            liveRoot.transform.SetParent(playerGo.transform, false);
-
-            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "Body";
-            body.transform.SetParent(liveRoot.transform, false);
-            body.transform.localPosition = new Vector3(0, 0.6f, 0);
-            body.transform.localScale = new Vector3(0.7f, 0.6f, 0.7f);
-            DestroyImmediate(body.GetComponent<Collider>());
-            var bodyRend = body.GetComponent<MeshRenderer>();
-            bodyRend.material = new Material(litShader) { color = new Color(0.92f, 0.18f, 0.22f) };
-
-            GameObject head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            head.name = "Head";
-            head.transform.SetParent(liveRoot.transform, false);
-            head.transform.localPosition = new Vector3(0, 1.35f, 0);
-            head.transform.localScale = Vector3.one * 1.35f;
-            DestroyImmediate(head.GetComponent<Collider>());
-            var headRend = head.GetComponent<MeshRenderer>();
-            headRend.material = new Material(litShader) { color = new Color(0.35f, 0.10f, 0.15f) };
-
-            GameObject eyeL = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            eyeL.name = "EyeLeft";
-            eyeL.transform.SetParent(head.transform, false);
-            eyeL.transform.localPosition = new Vector3(-0.25f, 0.05f, 0.40f);
-            eyeL.transform.localScale = Vector3.one * 0.28f;
-            DestroyImmediate(eyeL.GetComponent<Collider>());
-            var eyeMat = new Material(litShader) { color = Color.yellow };
-            eyeMat.EnableKeyword("_EMISSION");
-            eyeMat.SetColor("_EmissionColor", Color.yellow * 1.8f);
-            eyeL.GetComponent<MeshRenderer>().material = eyeMat;
-
-            GameObject eyeR = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            eyeR.name = "EyeRight";
-            eyeR.transform.SetParent(head.transform, false);
-            eyeR.transform.localPosition = new Vector3(0.25f, 0.05f, 0.40f);
-            eyeR.transform.localScale = Vector3.one * 0.28f;
-            DestroyImmediate(eyeR.GetComponent<Collider>());
-            eyeR.GetComponent<MeshRenderer>().material = eyeMat;
-
-            // Modo Fantasma
-            GameObject ghostGo = new GameObject("GhostVisuals");
-            ghostGo.transform.SetParent(playerGo.transform, false);
-            ghostGo.transform.localPosition = new Vector3(0, 1.0f, 0);
-            var ghostSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            ghostSphere.name = "GhostBody";
-            ghostSphere.transform.SetParent(ghostGo.transform, false);
-            DestroyImmediate(ghostSphere.GetComponent<Collider>());
-            var ghostMat = new Material(litShader) { color = new Color(0.5f, 0.9f, 1.0f, 0.4f) };
-            ghostSphere.GetComponent<MeshRenderer>().material = ghostMat;
-
-            var gnc = ghostGo.AddComponent<GhostNetworkController>();
-            ghostGo.SetActive(false);
-
-            var liveField = typeof(PlayerNetworkController).GetField("liveVisualsRoot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (liveField != null) liveField.SetValue(pnc, liveRoot);
-
-            var ghostField = typeof(PlayerNetworkController).GetField("ghostController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (ghostField != null) ghostField.SetValue(pnc, gnc);
-
-            var appearance = playerGo.AddComponent<PlayerAppearance>();
-            var appField = typeof(PlayerNetworkController).GetField("appearance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (appField != null) appField.SetValue(pnc, appearance);
-
-            RegisterPlayer(pnc);
-
-            Camera cam = Camera.main;
-            if (cam != null)
+            if (ConnectedPlayers == null || PlayerReadyStates == null || PlayerAliveStates == null) return;
+            for (int i = 0; i < MaxPlayers; i++)
             {
-                var follow = cam.gameObject.GetComponent<CameraFollowTarget>() ?? cam.gameObject.AddComponent<CameraFollowTarget>();
-                follow.SetTarget(playerGo.transform);
+                ConnectedPlayers.Set(i, PlayerRef.None);
+                PlayerReadyStates.Set(i, false);
+                PlayerAliveStates.Set(i, false);
             }
-        }
-
-        private void Start()
-        {
-            if (grid == null) grid = FindAnyObjectByType<TileGridNetworked>();
-            if (powerUpSpawner == null) powerUpSpawner = FindAnyObjectByType<PowerUpSpawnerNetworked>();
-
-            if (_loopRoutine == null)
-            {
-                StartCoroutine(DelayedGameStart());
-            }
+            _lobbyInitialized = true;
         }
 
         public override void Spawned()
         {
-            if (grid == null) grid = FindAnyObjectByType<TileGridNetworked>();
+            _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+
+            if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
             if (powerUpSpawner == null) powerUpSpawner = FindAnyObjectByType<PowerUpSpawnerNetworked>();
 
-            if (_loopRoutine == null)
+            if (Object.HasStateAuthority)
             {
-                StartCoroutine(DelayedGameStart());
-            }
-        }
+                InitializeLobbyState();
 
-        private IEnumerator DelayedGameStart()
-        {
-            yield return new WaitForSeconds(1.0f);
-            if (CurrentRoundState == RoundMicroLoopState.Idle)
-            {
-                StartMatch(GamePhase.Phase1_Qualification);
-            }
-        }
-
-        public void RestartRound()
-        {
-            if (_loopRoutine != null)
-            {
-                StopCoroutine(_loopRoutine);
-                _loopRoutine = null;
-            }
-
-            if (grid != null)
-            {
-                grid.RestoreAllTiles();
-            }
-
-            StartMatch(CurrentPhase);
-        }
-
-        public void RegisterPlayer(PlayerNetworkController player)
-        {
-            if (!registeredPlayers.Contains(player))
-            {
-                registeredPlayers.Add(player);
-                LivingPlayerCount = GetLivingPlayers().Count;
-                player.OnEliminated += (h) => HandlePlayerElimination(player, h);
-            }
-        }
-
-        public List<PlayerNetworkController> GetLivingPlayers()
-        {
-            List<PlayerNetworkController> living = new List<PlayerNetworkController>();
-            foreach (var p in registeredPlayers)
-            {
-                if (p != null && p.IsAlive) living.Add(p);
-            }
-            return living;
-        }
-
-        public void RefreshLivingPlayerCount()
-        {
-            LivingPlayerCount = GetLivingPlayers().Count;
-        }
-
-        public void StartMatch(GamePhase initialPhase)
-        {
-            if (!Object.HasStateAuthority) return;
-
-            CurrentPhase = initialPhase;
-            ConfigurePhaseTimings(initialPhase);
-            ApplyPhaseEnvironment(initialPhase);
-            CurrentRoundNumber = 1;
-            LivingPlayerCount = registeredPlayers.Count > 0 ? registeredPlayers.Count : 8;
-
-            if (_loopRoutine != null) StopCoroutine(_loopRoutine);
-            _loopRoutine = StartCoroutine(MatchLoopRoutine());
-        }
-
-        public void RestartTournament()
-        {
-            if (!Object.HasStateAuthority) return;
-
-            if (_loopRoutine != null)
-            {
-                StopCoroutine(_loopRoutine);
-                _loopRoutine = null;
-            }
-
-            if (grid != null)
-            {
-                grid.ApplyArenaPhase(GamePhase.Phase1_Qualification);
-                grid.RestoreAllTiles();
-            }
-            if (powerUpSpawner != null) powerUpSpawner.ClearAllOrbs();
-
-            for (int i = 0; i < registeredPlayers.Count; i++)
-            {
-                PlayerNetworkController player = registeredPlayers[i];
-                if (player == null) continue;
-
-                TileController tile = grid != null && grid.Tiles.Count > 0
-                    ? grid.Tiles[(i * 9) % grid.Tiles.Count]
-                    : null;
-                Vector3 spawnPosition = tile != null
-                    ? tile.transform.position + Vector3.up
-                    : new Vector3(0, 1.5f, 0);
-                player.ResetMatchState(spawnPosition);
-            }
-
-            StartMatch(GamePhase.Phase1_Qualification);
-        }
-
-        public string GetWinnerLabel()
-        {
-            foreach (PlayerNetworkController player in registeredPlayers)
-            {
-                if (player == null || !player.IsAlive) continue;
-                return player.isAI ? player.gameObject.name.Replace("Rival_AI_", "Rival ") : "TÚ";
-            }
-
-            return "SIN GANADOR";
-        }
-
-        private IEnumerator MatchLoopRoutine()
-        {
-            while (CurrentPhase != GamePhase.VictoryScreen)
-            {
-                CurrentRoundModifier = GetModifierForRound(CurrentRoundNumber);
-
-                // 1. TELEGRAPHING (1.5s): Anuncio del color objetivo
-                CurrentRoundState = RoundMicroLoopState.Telegraphing;
-                OnRoundStateChanged?.Invoke(CurrentRoundState);
-                RoundTimer = telegraphingDuration;
-
-                if (grid != null)
+                // Garantizar registro del jugador Host local al iniciar (modo prueba o Host Mode)
+                if (Runner != null && Runner.LocalPlayer.IsValid && FindPlayerSlot(Runner.LocalPlayer) == -1)
                 {
-                    grid.ApplyArenaPhase(CurrentPhase);
-                    grid.ConfigureRoundSurfaces(CurrentRoundNumber, CurrentPhase, CurrentRoundModifier);
-                    GetSafeTileRange(CurrentPhase, out int minimumSafeTiles, out int maximumSafeTiles);
-                    grid.GenerateNewPalette(minimumSafeTiles, maximumSafeTiles);
-                    OnSafeColorAnnounced?.Invoke(grid.CurrentSafeColor);
-                }
-
-                while (RoundTimer > 0f)
-                {
-                    RoundTimer -= Time.deltaTime;
-                    yield return null;
-                }
-
-                // 2. SCRAMBLE: Carrera hacia la baldosa segura con cuenta regresiva
-                CurrentRoundState = RoundMicroLoopState.Scramble;
-                OnRoundStateChanged?.Invoke(CurrentRoundState);
-                RoundTimer = scrambleDuration;
-
-                while (RoundTimer > 0f)
-                {
-                    RoundTimer -= Time.deltaTime;
-                    yield return null;
-                }
-
-                // 3. WARNING FLICKER: Aviso visual independiente antes de la caída
-                CurrentRoundState = RoundMicroLoopState.WarningFlicker;
-                OnRoundStateChanged?.Invoke(CurrentRoundState);
-                RoundTimer = warningFlickerDuration;
-                if (grid != null) grid.SetWarningFlicker(true);
-
-                while (RoundTimer > 0f)
-                {
-                    RoundTimer -= Time.deltaTime;
-                    yield return null;
-                }
-
-                if (grid != null) grid.SetWarningFlicker(false);
-
-                // 4. THE COLLAPSE: Desaparición física total de baldosas incorrectas
-                CurrentRoundState = RoundMicroLoopState.Collapse;
-                OnRoundStateChanged?.Invoke(CurrentRoundState);
-                RoundTimer = collapseDuration;
-
-                if (grid != null) grid.ExecuteCollapse();
-
-                while (RoundTimer > 0f)
-                {
-                    RoundTimer -= Time.deltaTime;
-                    yield return null;
-                }
-
-                // 5. REPOSICIÓN Y RESPIRO: Regeneración y preparación de siguiente ronda
-                CurrentRoundState = RoundMicroLoopState.Respiro;
-                OnRoundStateChanged?.Invoke(CurrentRoundState);
-                RoundTimer = respiroDuration;
-
-                if (powerUpSpawner != null) powerUpSpawner.SpawnRoundPowerUps();
-
-                while (RoundTimer > 0f)
-                {
-                    RoundTimer -= Time.deltaTime;
-                    yield return null;
-                }
-
-                if (grid != null) grid.RestoreAllTiles();
-                CurrentRoundNumber++;
-
-                // Chequeo de progresión de fases del torneo
-                CheckTournamentProgression();
-            }
-        }
-
-        private void HandlePlayerElimination(PlayerNetworkController player, string hazard)
-        {
-            if (!Object.HasStateAuthority) return;
-            LivingPlayerCount = GetLivingPlayers().Count;
-
-            if (singlePlayerTestMode)
-            {
-                if (player != null && !player.isAI)
-                {
-                    StartCoroutine(PracticeRespawnRoutine(player));
-                }
-                return;
-            }
-        }
-
-        private IEnumerator PracticeRespawnRoutine(PlayerNetworkController player)
-        {
-            yield return new WaitForSeconds(2.5f);
-            if (player == null || player.IsAlive) yield break;
-
-            TileController safeTile = grid != null ? grid.GetRandomSafeTile() : null;
-            if (safeTile == null && grid != null)
-            {
-                foreach (TileController tile in grid.Tiles)
-                {
-                    if (tile != null && tile.gameObject.activeInHierarchy && tile.IsPhysicallyActive)
+                    if (FindAnyObjectByType<Player.PlayerNetworkController>() != null)
                     {
-                        safeTile = tile;
-                        break;
+                        RegisterPlayer(Runner.LocalPlayer, "Host (Tú)");
                     }
                 }
             }
 
-            Vector3 spawnPosition = safeTile != null
-                ? safeTile.transform.position + Vector3.up
-                : new Vector3(0, 1.5f, 0);
-            player.RespawnAt(spawnPosition);
+            ApplyBiomeVisuals(ActiveBiome);
         }
 
-        private void CheckTournamentProgression()
+        private void InitializeLobbyState()
         {
-            if (singlePlayerTestMode) return;
+            CurrentState = MatchState.WaitingForPlayers;
+            ActiveBiome = initialBiome;
+            CurrentRoundNumber = 0;
+            IsPreCollapseWarning = false;
+            WinnerPlayer = PlayerRef.None;
+            WinnerName = string.Empty;
+            StateTimer = TickTimer.None;
+            CurrentStateTotalDuration = 0f;
 
-            int living = LivingPlayerCount;
+            if (!_lobbyInitialized)
+            {
+                ResetPlayerSlotsToNone();
+            }
 
-            if (living <= 1)
-            {
-                TransitionToPhase(GamePhase.VictoryScreen);
-            }
-            else if (CurrentPhase == GamePhase.Phase1_Qualification && living <= 2)
-            {
-                TransitionToPhase(GamePhase.Phase3_FinalDuel);
-            }
-            else if (CurrentPhase == GamePhase.Phase1_Qualification && living <= 4)
-            {
-                TransitionToPhase(GamePhase.Phase2_SemiFinal);
-            }
-            else if (CurrentPhase == GamePhase.Phase2_SemiFinal && living <= 2)
-            {
-                TransitionToPhase(GamePhase.Phase3_FinalDuel);
-            }
-            else if (CurrentPhase == GamePhase.Phase3_FinalDuel && living <= 1)
-            {
-                TransitionToPhase(GamePhase.VictoryScreen);
-            }
+            RecalculatePlayerCounts();
+
+            if (tileGrid != null) tileGrid.ResetGridForLobby();
+            if (powerUpSpawner != null) powerUpSpawner.ClearAllSpawnedEntities();
         }
 
-        private void TransitionToPhase(GamePhase nextPhase)
+        #region Lobby & Player Lifecycle (Host Authority)
+
+        public void RegisterPlayer(PlayerRef player, string displayName = null)
         {
-            CurrentPhase = nextPhase;
-            ConfigurePhaseTimings(nextPhase);
-            ApplyPhaseEnvironment(nextPhase);
-            if (nextPhase == GamePhase.Phase2_SemiFinal ||
-                nextPhase == GamePhase.Phase3_FinalDuel)
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority || !player.IsValid) return;
+
+            if (!_lobbyInitialized) ResetPlayerSlotsToNone();
+
+            if (!string.IsNullOrEmpty(displayName))
             {
-                RepositionSurvivorsInsideArena();
+                _playerNames[player] = displayName;
             }
-            OnPhaseChanged?.Invoke(nextPhase);
-        }
-
-        private void RepositionSurvivorsInsideArena()
-        {
-            if (grid == null) return;
-
-            foreach (PlayerNetworkController player in registeredPlayers)
+            else if (!_playerNames.ContainsKey(player))
             {
-                if (player == null || !player.IsAlive ||
-                    grid.GetActiveTileAtPosition(player.transform.position) != null)
+                _playerNames[player] = $"Jugador {player.PlayerId + 1}";
+            }
+
+            if (FindPlayerSlot(player) != -1) return;
+
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (!ConnectedPlayers[i].IsValid)
                 {
-                    continue;
+                    ConnectedPlayers.Set(i, player);
+                    PlayerReadyStates.Set(i, false);
+                    PlayerAliveStates.Set(i, CurrentState == MatchState.WaitingForPlayers);
+                    RecalculatePlayerCounts();
+                    OnLobbyUpdated?.Invoke();
+                    break;
+                }
+            }
+        }
+
+        public void UnregisterPlayer(PlayerRef player)
+        {
+            if (!Object.HasStateAuthority || !player.IsValid) return;
+
+            int slot = FindPlayerSlot(player);
+            if (slot == -1) return;
+
+            ConnectedPlayers.Set(slot, PlayerRef.None);
+            PlayerReadyStates.Set(slot, false);
+            PlayerAliveStates.Set(slot, false);
+            _playerNames.Remove(player);
+            RecalculatePlayerCounts();
+            OnLobbyUpdated?.Invoke();
+
+            if (CurrentState != MatchState.WaitingForPlayers && CurrentState != MatchState.GameOver)
+            {
+                EvaluateVictoryCondition();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ToggleReady(PlayerRef sender)
+        {
+            if (CurrentState != MatchState.WaitingForPlayers) return;
+
+            int slot = FindPlayerSlot(sender);
+            if (slot == -1) return;
+
+            PlayerReadyStates.Set(slot, !PlayerReadyStates[slot]);
+            OnLobbyUpdated?.Invoke();
+
+            if (autoStartWhenAllReady && CanStartMatch())
+            {
+                StartNewMatchInternal();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_HostSetBiome(BiomeType biome)
+        {
+            if (CurrentState != MatchState.WaitingForPlayers) return;
+            ActiveBiome = biome;
+            ApplyBiomeVisuals(biome);
+            OnBiomeChanged?.Invoke(biome);
+        }
+
+        public void HostStartMatch()
+        {
+            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+            if (CurrentState != MatchState.WaitingForPlayers) return;
+            if (!CanStartMatch()) return;
+
+            if (allowSoloStartForTesting && ConnectedPlayersCount == 1 && Runner.LocalPlayer.IsValid)
+            {
+                int slot = FindPlayerSlot(Runner.LocalPlayer);
+                if (slot != -1) PlayerReadyStates.Set(slot, true);
+            }
+
+            StartNewMatchInternal();
+        }
+
+        public bool CanStartMatch()
+        {
+            if (Runner == null || Object == null || !Object.IsValid || ConnectedPlayers == null || PlayerReadyStates == null)
+                return false;
+
+            int connected = 0;
+            int ready = 0;
+
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (!ConnectedPlayers[i].IsValid) continue;
+                connected++;
+                if (PlayerReadyStates[i]) ready++;
+            }
+
+            // En modo prueba local con 1 solo jugador (Host), permitir iniciar directamente
+            if (allowSoloStartForTesting && connected == 1)
+                return true;
+
+            return connected >= minPlayersToStart && ready == connected;
+        }
+
+        public bool IsPlayerReady(PlayerRef player)
+        {
+            int slot = FindPlayerSlot(player);
+            return slot != -1 && PlayerReadyStates[slot];
+        }
+
+        public void ReportPlayerEliminated(PlayerRef player)
+        {
+            if (!Object.HasStateAuthority) return;
+            if (CurrentState == MatchState.WaitingForPlayers || CurrentState == MatchState.GameOver) return;
+
+            int slot = FindPlayerSlot(player);
+            if (slot != -1 && PlayerAliveStates[slot])
+            {
+                PlayerAliveStates.Set(slot, false);
+                RecalculatePlayerCounts();
+                EvaluateVictoryCondition();
+            }
+        }
+
+        public void HostRestartMatch(bool returnToLobby = false)
+        {
+            if (!Object.HasStateAuthority) return;
+
+            WinnerPlayer = PlayerRef.None;
+            WinnerName = string.Empty;
+            CurrentRoundNumber = 0;
+            IsPreCollapseWarning = false;
+            _collapseFallTriggeredThisRound = false;
+
+            if (tileGrid != null) tileGrid.ResetGridForLobby();
+            if (powerUpSpawner != null) powerUpSpawner.ClearAllSpawnedEntities();
+
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (!ConnectedPlayers[i].IsValid) continue;
+                PlayerAliveStates.Set(i, true);
+                if (returnToLobby) PlayerReadyStates.Set(i, false);
+            }
+
+            RecalculatePlayerCounts();
+            RPC_NotifyCleanReset();
+
+            if (returnToLobby)
+            {
+                CurrentState = MatchState.WaitingForPlayers;
+                StateTimer = TickTimer.None;
+                CurrentStateTotalDuration = 0f;
+                OnMatchStateChanged?.Invoke(CurrentState);
+            }
+            else
+            {
+                StartNewMatchInternal();
+            }
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_NotifyCleanReset()
+        {
+            OnCleanMatchResetRequested?.Invoke();
+        }
+
+        public Vector3 GetSpawnPosition(PlayerRef player)
+        {
+            int slot = Mathf.Max(0, FindPlayerSlot(player));
+            if (playerSpawnPoints != null && playerSpawnPoints.Length > 0)
+            {
+                Transform point = playerSpawnPoints[slot % playerSpawnPoints.Length];
+                if (point != null) return point.position;
+            }
+
+            if (tileGrid != null)
+            {
+                return tileGrid.GetSpawnPositionForSlot(slot);
+            }
+
+            return new Vector3(0f, 1.5f, 0f);
+        }
+
+        #endregion
+
+        #region Simulation Loop (FixedUpdateNetwork)
+
+        public override void FixedUpdateNetwork()
+        {
+            if (!Object.HasStateAuthority) return;
+
+            switch (CurrentState)
+            {
+                case MatchState.WaitingForPlayers:
+                    break;
+
+                case MatchState.Telegraphing:
+                    if (StateTimer.Expired(Runner))
+                    {
+                        EnterScrambleState();
+                    }
+                    break;
+
+                case MatchState.Scramble:
+                    if (StateTimer.Expired(Runner))
+                    {
+                        EnterCollapseState();
+                    }
+                    break;
+
+                case MatchState.Collapse:
+                    UpdateCollapseState();
+                    break;
+
+                case MatchState.GameOver:
+                    break;
+            }
+        }
+
+        private void StartNewMatchInternal()
+        {
+            CurrentRoundNumber = 1;
+            WinnerPlayer = PlayerRef.None;
+            WinnerName = string.Empty;
+
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (ConnectedPlayers[i].IsValid)
+                {
+                    PlayerAliveStates.Set(i, true);
+                }
+            }
+
+            RecalculatePlayerCounts();
+            EnterTelegraphingState();
+        }
+
+        private void EnterTelegraphingState()
+        {
+            CurrentState = MatchState.Telegraphing;
+            IsPreCollapseWarning = false;
+            _collapseFallTriggeredThisRound = false;
+            CurrentStateTotalDuration = telegraphingDuration;
+            StateTimer = TickTimer.CreateFromSeconds(Runner, telegraphingDuration);
+
+            if (tileGrid != null)
+            {
+                tileGrid.GenerateRoundPalette();
+            }
+
+            if (powerUpSpawner != null)
+            {
+                powerUpSpawner.SpawnRoundEntities();
+            }
+
+            OnMatchStateChanged?.Invoke(CurrentState);
+        }
+
+        private void EnterScrambleState()
+        {
+            CurrentState = MatchState.Scramble;
+            CurrentStateTotalDuration = scrambleDuration;
+            StateTimer = TickTimer.CreateFromSeconds(Runner, scrambleDuration);
+            OnMatchStateChanged?.Invoke(CurrentState);
+        }
+
+        private void EnterCollapseState()
+        {
+            CurrentState = MatchState.Collapse;
+            IsPreCollapseWarning = true;
+            _collapseFallTriggeredThisRound = false;
+
+            float totalCollapseDuration = preCollapseWarningDuration + collapseFallDuration + postCollapseRecoveryDuration;
+            CurrentStateTotalDuration = totalCollapseDuration;
+            StateTimer = TickTimer.CreateFromSeconds(Runner, totalCollapseDuration);
+
+            if (tileGrid != null)
+            {
+                tileGrid.SetCollapseWarning(true);
+            }
+
+            OnMatchStateChanged?.Invoke(CurrentState);
+            OnCollapseWarningStarted?.Invoke();
+        }
+
+        private void UpdateCollapseState()
+        {
+            float remaining = StateTimer.RemainingTime(Runner) ?? 0f;
+            float elapsed = CurrentStateTotalDuration - remaining;
+
+            // Fase previa de 0.8s: temblor y cambio de material/emisión antes de caer/desactivarse
+            if (!_collapseFallTriggeredThisRound && elapsed >= preCollapseWarningDuration)
+            {
+                _collapseFallTriggeredThisRound = true;
+                IsPreCollapseWarning = false;
+
+                if (tileGrid != null)
+                {
+                    tileGrid.SetCollapseWarning(false);
+                    tileGrid.TriggerCollapse();
                 }
 
-                TileController tile = grid.GetNearestActiveTile(player.transform.position);
-                if (tile != null) player.RespawnAt(tile.transform.position + Vector3.up);
+                OnCollapseFallStarted?.Invoke();
+            }
+
+            if (StateTimer.Expired(Runner))
+            {
+                if (EvaluateVictoryCondition()) return;
+
+                if (tileGrid != null)
+                {
+                    tileGrid.RestoreAllTiles();
+                }
+
+                CurrentRoundNumber++;
+                EnterTelegraphingState();
             }
         }
 
-        private ArenaRoundModifier GetModifierForRound(int roundNumber)
+        private bool EvaluateVictoryCondition()
         {
-            if (roundNumber < 2) return ArenaRoundModifier.Standard;
-            int modifierIndex = ((roundNumber - 2) / 2) % 4;
-            return (ArenaRoundModifier)(modifierIndex + 1);
-        }
+            int aliveCount = 0;
+            PlayerRef lastAlive = PlayerRef.None;
+            int totalConnected = 0;
 
-        private void GetSafeTileRange(GamePhase phase, out int minimum, out int maximum)
-        {
-            switch (phase)
+            for (int i = 0; i < MaxPlayers; i++)
             {
-                case GamePhase.Phase2_SemiFinal:
-                    minimum = 8;
-                    maximum = 10;
-                    break;
-                case GamePhase.Phase3_FinalDuel:
-                    minimum = 2;
-                    maximum = 3;
-                    break;
-                default:
-                    minimum = 12;
-                    maximum = 15;
-                    break;
-            }
-        }
-
-        private void ApplyPhaseEnvironment(GamePhase phase)
-        {
-            if (phase == GamePhase.VictoryScreen || phase == GamePhase.LobbyWaiting) return;
-
-            if (grid != null && phase != GamePhase.VictoryScreen)
-            {
-                grid.ApplyArenaPhase(phase);
+                if (!ConnectedPlayers[i].IsValid) continue;
+                totalConnected++;
+                if (PlayerAliveStates[i])
+                {
+                    aliveCount++;
+                    lastAlive = ConnectedPlayers[i];
+                }
             }
 
-            BiomeManager biomeManager = BiomeManager.Instance;
-            if (biomeManager == null) biomeManager = FindAnyObjectByType<BiomeManager>();
-            if (biomeManager == null) return;
+            bool shouldEnd = (totalConnected > 1) ? (aliveCount <= 1) : (aliveCount == 0);
+            if (!shouldEnd) return false;
 
-            BiomeType biome = phase switch
+            WinnerPlayer = lastAlive;
+            WinnerName = lastAlive.IsValid && _playerNames.TryGetValue(lastAlive, out string name)
+                ? name
+                : (lastAlive.IsValid ? lastAlive.ToString() : "Empate");
+
+            CurrentState = MatchState.GameOver;
+            IsPreCollapseWarning = false;
+            StateTimer = TickTimer.None;
+            CurrentStateTotalDuration = 0f;
+
+            if (powerUpSpawner != null)
             {
-                GamePhase.Phase2_SemiFinal => BiomeType.ScorchingLava,
-                GamePhase.Phase3_FinalDuel => BiomeType.CosmicAbyss,
-                _ => BiomeType.ToxicAcid
-            };
-            biomeManager.SetBiome(biome);
+                powerUpSpawner.ClearAllSpawnedEntities();
+            }
+
+            OnMatchStateChanged?.Invoke(CurrentState);
+            OnWinnerDeclared?.Invoke(WinnerPlayer, WinnerName.ToString());
+            return true;
         }
 
-        private void ConfigurePhaseTimings(GamePhase phase)
-        {
-            if (phase == GamePhase.Phase2_SemiFinal)
-            {
-                telegraphingDuration = semiFinalTelegraphingDuration;
-                scrambleDuration = semiFinalScrambleDuration;
-                warningFlickerDuration = semiFinalWarningDuration;
-                collapseDuration = semiFinalCollapseDuration;
-                respiroDuration = semiFinalRespiroDuration;
-            }
-            else if (phase == GamePhase.Phase3_FinalDuel)
-            {
-                telegraphingDuration = finalTelegraphingDuration;
-                scrambleDuration = finalScrambleDuration;
-                warningFlickerDuration = finalWarningDuration;
-                collapseDuration = finalCollapseDuration;
-                respiroDuration = finalRespiroDuration;
-            }
-        }
+        #endregion
+
+        #region Render & Public Queries
 
         public override void Render()
         {
-            // Notificar a observadores si cambia el estado del microloop
+            if (_changeDetector == null) return;
+
+            foreach (var change in _changeDetector.DetectChanges(this))
+            {
+                switch (change)
+                {
+                    case nameof(CurrentState):
+                        OnMatchStateChanged?.Invoke(CurrentState);
+                        break;
+
+                    case nameof(ActiveBiome):
+                        ApplyBiomeVisuals(ActiveBiome);
+                        OnBiomeChanged?.Invoke(ActiveBiome);
+                        break;
+
+                    case nameof(IsPreCollapseWarning):
+                        if (IsPreCollapseWarning) OnCollapseWarningStarted?.Invoke();
+                        else if (CurrentState == MatchState.Collapse) OnCollapseFallStarted?.Invoke();
+                        break;
+
+                    case nameof(WinnerPlayer):
+                    case nameof(WinnerName):
+                        if (CurrentState == MatchState.GameOver)
+                            OnWinnerDeclared?.Invoke(WinnerPlayer, WinnerName.ToString());
+                        break;
+
+                    case nameof(ConnectedPlayers):
+                    case nameof(PlayerReadyStates):
+                    case nameof(LivingPlayersCount):
+                    case nameof(ConnectedPlayersCount):
+                        OnLobbyUpdated?.Invoke();
+                        break;
+                }
+            }
         }
+
+        public BiomeConfigSO GetActiveBiomeConfig()
+        {
+            return ActiveBiome == BiomeType.Ice ? iceBiomeConfig : lavaBiomeConfig;
+        }
+
+        public void GetActiveBiomeMovementTuning(out float acceleration, out float deceleration)
+        {
+            BiomeConfigSO config = GetActiveBiomeConfig();
+            if (config != null)
+            {
+                acceleration = config.groundAcceleration;
+                deceleration = config.groundDeceleration;
+                return;
+            }
+
+            if (ActiveBiome == BiomeType.Ice)
+            {
+                acceleration = iceAcceleration;
+                deceleration = iceDeceleration;
+            }
+            else
+            {
+                acceleration = lavaAcceleration;
+                deceleration = lavaDeceleration;
+            }
+        }
+
+        public float GetRemainingStateTime()
+        {
+            if (Runner == null || !StateTimer.IsRunning) return 0f;
+            return StateTimer.RemainingTime(Runner) ?? 0f;
+        }
+
+        public float GetRemainingStateNormalized()
+        {
+            if (CurrentStateTotalDuration <= 0.001f) return 0f;
+            return Mathf.Clamp01(GetRemainingStateTime() / CurrentStateTotalDuration);
+        }
+
+        private void ApplyBiomeVisuals(BiomeType biome)
+        {
+            BiomeConfigSO config = biome == BiomeType.Ice ? iceBiomeConfig : lavaBiomeConfig;
+
+            if (config != null)
+            {
+                if (hazardPitRenderer != null && config.hazardPitMaterial != null)
+                {
+                    hazardPitRenderer.sharedMaterial = config.hazardPitMaterial;
+                }
+
+                RenderSettings.fog = true;
+                RenderSettings.fogColor = config.fogColor;
+                RenderSettings.fogDensity = config.fogDensity;
+            }
+        }
+
+        private int FindPlayerSlot(PlayerRef player)
+        {
+            if (ConnectedPlayers == null) return -1;
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (ConnectedPlayers[i] == player) return i;
+            }
+            return -1;
+        }
+
+        private void RecalculatePlayerCounts()
+        {
+            if (ConnectedPlayers == null || PlayerAliveStates == null) return;
+            int connected = 0;
+            int living = 0;
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (!ConnectedPlayers[i].IsValid) continue;
+                connected++;
+                if (PlayerAliveStates[i]) living++;
+            }
+            ConnectedPlayersCount = connected;
+            LivingPlayersCount = living;
+        }
+
+        #endregion
     }
 }

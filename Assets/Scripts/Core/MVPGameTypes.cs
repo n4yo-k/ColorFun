@@ -1,8 +1,23 @@
 using System;
 using UnityEngine;
 
-namespace ColorFun.Grid
+namespace ColorFun.Core
 {
+    public enum MatchState : byte
+    {
+        WaitingForPlayers = 0,
+        Telegraphing = 1,
+        Scramble = 2,
+        Collapse = 3,
+        GameOver = 4
+    }
+
+    public enum BiomeType : byte
+    {
+        Lava = 0, // Fricción normal, caída mortal a lava
+        Ice = 1   // Baja desaceleración / alta inercia, caída mortal a ácido
+    }
+
     public enum TileColorType : byte
     {
         Red = 0,
@@ -10,9 +25,15 @@ namespace ColorFun.Grid
         Blue = 2,
         Yellow = 3,
         Purple = 4,
-        Orange = 5,
-        Cyan = 6,
-        Magenta = 7
+        Orange = 5
+    }
+
+    public enum PowerUpType : byte
+    {
+        None = 0,
+        IndustrialBlower = 1, // Empuje en cono frontal (2 cargas)
+        BounceHammer = 2,     // Onda expansiva circular de corto alcance (1 uso)
+        SlimeBomb = 3         // Zona temporal en baldosa con -80% de velocidad (1 uso)
     }
 
     public static class TileColorExtensions
@@ -27,8 +48,6 @@ namespace ColorFun.Grid
                 TileColorType.Yellow => new Color(0.98f, 0.86f, 0.15f),
                 TileColorType.Purple => new Color(0.62f, 0.25f, 0.90f),
                 TileColorType.Orange => new Color(0.98f, 0.52f, 0.15f),
-                TileColorType.Cyan => new Color(0.20f, 0.90f, 0.95f),
-                TileColorType.Magenta => new Color(0.95f, 0.20f, 0.75f),
                 _ => Color.white
             };
         }
@@ -41,12 +60,19 @@ namespace ColorFun.Grid
                 TileColorType.Green => "VERDE",
                 TileColorType.Blue => "AZUL",
                 TileColorType.Yellow => "AMARILLO",
-                TileColorType.Purple => "PÚRPURA",
+                TileColorType.Purple => "MORADO",
                 TileColorType.Orange => "NARANJA",
-                TileColorType.Cyan => "CIAN",
-                TileColorType.Magenta => "MAGENTA",
-                _ => "DESCONOCIDO"
+                _ => "COLOR"
             };
         }
+    }
+
+    [Serializable]
+    public struct TileColorVisual
+    {
+        public TileColorType colorType;
+        public string displayName;
+        public Color uiColor;
+        public Material tileMaterial;
     }
 }

@@ -2,535 +2,500 @@ using System;
 using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
-using ColorFun.Networking;
+using ColorFun.Core;
 
 namespace ColorFun.Grid
 {
     /// <summary>
-    /// Cuadrícula sincronizada en red mediante Photon Fusion 2 (Host Mode).
-    /// Controla la paleta de colores de baja latencia con NetworkArray,
-    /// el mosaico multicolor con porcentaje garantizado de color seguro (15-20%),
-    /// el anuncio del color seguro y las físicas autoritativas de colapso.
+    /// Tablero 8x8 sincronizado en red con Photon Fusion 2.
+    /// Maneja paleta por ronda, estado de advertencia previo (0.8s), colapso y zonas temporales de Slime.
+    /// 100% modular por referencias serializadas ([SerializeField]).
     /// </summary>
     public class TileGridNetworked : NetworkBehaviour
     {
-        [Header("Grid Setup (Escala de Arena Masiva)")]
-        [SerializeField] private int gridWidth = 8;
-        [SerializeField] private int gridHeight = 8;
+        public const int GridWidth = 8;
+        public const int GridHeight = 8;
+        public const int MaxTiles = GridWidth * GridHeight;
+
+        [Header("Modular Grid References")]
+        [SerializeField] private TileController tilePrefab;
+        [SerializeField] private Transform tilesParent;
         [SerializeField] private float tileSize = 4.2f;
         [SerializeField] private float tileSpacing = 0.16f;
-        [SerializeField] private GameObject tilePrefab;
-        [SerializeField] private Transform tilesParent;
 
-        [Header("Materials (Optional fallback)")]
-        [SerializeField] private Material[] colorMaterials;
+        [Header("Color Palette & Warning Materials")]
+        [SerializeField] private TileColorVisual[] colorPalette = new TileColorVisual[6];
+        [SerializeField] private Material collapseWarningMaterial;
+        [SerializeField] private Material slimeOverrideMaterial;
 
-        [Header("Runtime References")]
-        [SerializeField] private List<TileController> tiles = new List<TileController>();
+        [Header("Balance")]
+        [SerializeField, Range(8, 24)] private int minSafeTilesPerRound = 12;
+        [SerializeField, Range(10, 28)] private int maxSafeTilesPerRound = 16;
 
-        // Propiedades de Red Sincronizadas
-        private NetworkArray<byte> _tileColorIndices = new NetworkArray<byte>(64);
+        // --- Estado Sincronizado en Red (Sintaxis Fusion 2 IL Weaver + fallback offline) ---
+#if FUSION_WEAVER || PHOTON_FUSION
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<byte> TileColorIndices => default;
 
-        [Networked, Capacity(64)]
-        public NetworkArray<byte> TileColorIndices
-        {
-            get => _tileColorIndices ??= new NetworkArray<byte>(64);
-            set => _tileColorIndices = value;
-        }
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TileActiveStates => default;
 
-        [Networked]
-        public byte CurrentSafeColorIndex { get; set; }
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TileSlimeStates => default;
+#else
+        private readonly NetworkArray<byte> _tileColorIndices = new NetworkArray<byte>(MaxTiles);
+        private readonly NetworkArray<NetworkBool> _tileActiveStates = new NetworkArray<NetworkBool>(MaxTiles);
+        private readonly NetworkArray<NetworkBool> _tileSlimeStates = new NetworkArray<NetworkBool>(MaxTiles);
 
-        [Networked]
-        public NetworkBool IsCollapsed { get; set; }
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<byte> TileColorIndices => _tileColorIndices;
 
-        [Networked]
-        public NetworkBool IsFlickering { get; set; }
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TileActiveStates => _tileActiveStates;
 
-        public TileColorType CurrentSafeColor => (TileColorType)CurrentSafeColorIndex;
-        public int TotalTiles => gridWidth * gridHeight;
-        public IReadOnlyList<TileController> Tiles => tiles;
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TileSlimeStates => _tileSlimeStates;
+#endif
+
+        [Networked] public byte SafeColorIndex { get; set; }
+        [Networked] public NetworkBool IsWarningActive { get; set; }
+        [Networked] public NetworkBool IsCollapsed { get; set; }
+
+        public TileColorType SafeColor => (TileColorType)SafeColorIndex;
+        public IReadOnlyList<TileController> Tiles => _tiles;
 
         public event Action<TileColorType> OnSafeColorAnnounced;
-        public event Action OnCollapseTriggered;
+        public event Action OnGridCollapsed;
         public event Action OnGridRestored;
 
-        private bool _paletteInitialized = false;
-        private GamePhase _lastAppliedPhase = GamePhase.LobbyWaiting;
-        private int _lastSurfaceRound = -1;
-        private GamePhase _lastSurfacePhase = GamePhase.LobbyWaiting;
-        private ArenaRoundModifier _lastRoundModifier = (ArenaRoundModifier)byte.MaxValue;
-
-        private void Awake()
-        {
-            if (tiles.Count == 0 && tilesParent != null && tilesParent.childCount > 0)
-            {
-                tiles.Clear();
-                foreach (Transform child in tilesParent)
-                {
-                    var tc = child.GetComponent<TileController>();
-                    if (tc != null) tiles.Add(tc);
-                }
-            }
-        }
-
-        private void Start()
-        {
-            if (tiles.Count == 0)
-            {
-                BuildGridGeometry();
-            }
-
-            if (!_paletteInitialized)
-            {
-                GenerateNewPalette();
-            }
-        }
+        private readonly List<TileController> _tiles = new List<TileController>(MaxTiles);
+        private readonly float[] _slimeTimers = new float[MaxTiles];
+        private readonly List<int> _shuffledIndicesBuffer = new List<int>(MaxTiles);
+        private ChangeDetector _changeDetector;
 
         public override void Spawned()
         {
-            if (tiles.Count == 0)
-            {
-                BuildGridGeometry();
-            }
+            _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+            EnsureDefaultPaletteMetadata();
+            EnsureGridSpawned();
 
             if (Object.HasStateAuthority)
             {
-                GenerateNewPalette();
+                ResetGridForLobby();
             }
             else
             {
-                ApplyNetworkStateToTiles(forceUpdate: true);
+                SyncAllTilesFromNetwork();
             }
         }
 
-        public void BuildGridGeometry()
+        private void EnsureDefaultPaletteMetadata()
         {
-            if (tilesParent != null)
+            if (colorPalette == null || colorPalette.Length != 6)
             {
-                for (int i = tilesParent.childCount - 1; i >= 0; i--)
+                colorPalette = new TileColorVisual[6];
+            }
+
+            for (int i = 0; i < colorPalette.Length; i++)
+            {
+                TileColorType ct = (TileColorType)i;
+                if (colorPalette[i].uiColor.a <= 0.01f)
                 {
-                    DestroyImmediate(tilesParent.GetChild(i).gameObject);
+                    colorPalette[i].colorType = ct;
+                    colorPalette[i].displayName = ct.ToDisplayName();
+                    colorPalette[i].uiColor = ct.ToColor();
+                }
+            }
+        }
+
+        public void EnsureGridSpawned()
+        {
+            if (_tiles.Count == MaxTiles && _tiles[0] != null) return;
+
+            _tiles.Clear();
+            Transform parent = tilesParent != null ? tilesParent : transform;
+
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                if (parent.GetChild(i).TryGetComponent(out TileController existing))
+                {
+                    existing.Configure(i, colorPalette, collapseWarningMaterial, slimeOverrideMaterial);
+                    _tiles.Add(existing);
                 }
             }
 
-            tiles.Clear();
-            float offsetX = (gridWidth - 1) * (tileSize + tileSpacing) * 0.5f;
-            float offsetZ = (gridHeight - 1) * (tileSize + tileSpacing) * 0.5f;
+            if (_tiles.Count == MaxTiles) return;
 
-            Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (tilePrefab == null)
+            {
+                Debug.LogWarning("[TileGridNetworked] Asigna un prefab de baldosa en 'tilePrefab' o preconstruye los 64 hijos TileController.", this);
+                return;
+            }
+
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                Destroy(parent.GetChild(i).gameObject);
+            }
+            _tiles.Clear();
+
+            float step = tileSize + tileSpacing;
+            float offsetX = (GridWidth - 1) * step * 0.5f;
+            float offsetZ = (GridHeight - 1) * step * 0.5f;
 
             int index = 0;
-            for (int z = 0; z < gridHeight; z++)
+            for (int z = 0; z < GridHeight; z++)
             {
-                for (int x = 0; x < gridWidth; x++)
+                for (int x = 0; x < GridWidth; x++)
                 {
-                    Vector3 localPos = new Vector3(
-                        x * (tileSize + tileSpacing) - offsetX,
-                        0f,
-                        z * (tileSize + tileSpacing) - offsetZ
-                    );
-
-                    GameObject tileObj;
-                    if (tilePrefab != null)
-                    {
-                        tileObj = Instantiate(tilePrefab, tilesParent != null ? tilesParent : transform);
-                        tileObj.transform.localPosition = localPos;
-                    }
-                    else
-                    {
-                        tileObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        tileObj.name = $"Tile_{x}_{z}";
-                        tileObj.transform.SetParent(tilesParent != null ? tilesParent : transform);
-                        tileObj.transform.localPosition = localPos;
-                        tileObj.transform.localScale = new Vector3(tileSize, 0.45f, tileSize);
-
-                        // Asignar material URP lit individual
-                        var rend = tileObj.GetComponent<MeshRenderer>();
-                        if (rend != null)
-                        {
-                            var mat = new Material(litShader);
-                            mat.EnableKeyword("_EMISSION");
-                            rend.material = mat;
-                        }
-                    }
-
-                    var controller = tileObj.GetComponent<TileController>();
-                    if (controller == null)
-                    {
-                        controller = tileObj.AddComponent<TileController>();
-                    }
-
-                    controller.Initialize(index);
-                    tiles.Add(controller);
+                    Vector3 localPos = new Vector3(x * step - offsetX, 0f, z * step - offsetZ);
+                    TileController tile = Instantiate(tilePrefab, parent);
+                    tile.name = $"Tile_{x}_{z}";
+                    tile.transform.localPosition = localPos;
+                    tile.transform.localRotation = Quaternion.identity;
+                    tile.Configure(index, colorPalette, collapseWarningMaterial, slimeOverrideMaterial);
+                    _tiles.Add(tile);
                     index++;
                 }
             }
         }
 
-        /// <summary>
-        /// Genera una nueva distribución aleatoria multicolor asegurando un mosaico diverso
-        /// y garantizando siempre que entre un 15% y 23% de las baldosas correspondan al color seguro.
-        /// </summary>
-        public void GenerateNewPalette(int minimumSafeTiles = 12, int maximumSafeTiles = 15)
-        {
-            int colorCount = 6; // 6 colores centrales: Rojo(0), Verde(1), Azul(2), Amarillo(3), Morado(4), Naranja(5)
-            byte safeColor = (byte)UnityEngine.Random.Range(0, colorCount);
-            CurrentSafeColorIndex = safeColor;
+        #region Host Authority Simulation
 
-            List<int> activeTileIndices = new List<int>();
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+        public override void FixedUpdateNetwork()
+        {
+            if (!Object.HasStateAuthority) return;
+
+            float dt = Runner.DeltaTime;
+            for (int i = 0; i < MaxTiles; i++)
             {
-                if (tiles[i] != null && tiles[i].gameObject.activeInHierarchy)
+                if (_slimeTimers[i] > 0f)
                 {
-                    activeTileIndices.Add(i);
+                    _slimeTimers[i] -= dt;
+                    if (_slimeTimers[i] <= 0f)
+                    {
+                        _slimeTimers[i] = 0f;
+                        TileSlimeStates.Set(i, false);
+                        if (i < _tiles.Count && _tiles[i] != null)
+                        {
+                            _tiles[i].SetSlimeState(false);
+                        }
+                    }
                 }
             }
+        }
 
-            if (activeTileIndices.Count == 0) return;
+        public void ResetGridForLobby()
+        {
+            if (!Object.HasStateAuthority) return;
 
-            int minimum = Mathf.Clamp(minimumSafeTiles, 1, activeTileIndices.Count);
-            int maximum = Mathf.Clamp(maximumSafeTiles, minimum, activeTileIndices.Count);
-            int safeTileGuaranteedCount = UnityEngine.Random.Range(minimum, maximum + 1);
-
-            // Algoritmo Fisher-Yates para barajar posiciones
-            for (int i = 0; i < activeTileIndices.Count; i++)
-            {
-                int temp = activeTileIndices[i];
-                int rand = UnityEngine.Random.Range(i, activeTileIndices.Count);
-                activeTileIndices[i] = activeTileIndices[rand];
-                activeTileIndices[rand] = temp;
-            }
-
-            // Asignar el color seguro a los primeros N casilleros garantizados
-            for (int i = 0; i < safeTileGuaranteedCount; i++)
-            {
-                TileColorIndices.Set(activeTileIndices[i], safeColor);
-            }
-
-            // Asignar colores distribuidos aleatoriamente al resto de casillas (garantizando variedad)
-            for (int i = safeTileGuaranteedCount; i < activeTileIndices.Count; i++)
-            {
-                byte otherColor;
-                do
-                {
-                    otherColor = (byte)UnityEngine.Random.Range(0, colorCount);
-                } while (otherColor == safeColor);
-
-                TileColorIndices.Set(activeTileIndices[i], otherColor);
-            }
-
+            IsWarningActive = false;
             IsCollapsed = false;
-            IsFlickering = false;
-            _paletteInitialized = true;
+            SafeColorIndex = (byte)TileColorType.Green;
 
-            ApplyNetworkStateToTiles(forceUpdate: true);
-            OnSafeColorAnnounced?.Invoke((TileColorType)CurrentSafeColorIndex);
-            OnGridRestored?.Invoke();
+            for (int i = 0; i < MaxTiles; i++)
+            {
+                _slimeTimers[i] = 0f;
+                TileColorIndices.Set(i, (byte)(i % Mathf.Max(1, colorPalette.Length)));
+                TileActiveStates.Set(i, true);
+                TileSlimeStates.Set(i, false);
+            }
+
+            SyncAllTilesFromNetwork();
         }
 
-        public void SetWarningFlicker(bool flickering)
+        public void GenerateRoundPalette()
         {
-            if (Object.HasStateAuthority)
+            if (!Object.HasStateAuthority) return;
+
+            int colorCount = Mathf.Max(2, colorPalette.Length);
+            byte chosenSafeColor = (byte)UnityEngine.Random.Range(0, colorCount);
+            SafeColorIndex = chosenSafeColor;
+
+            IsWarningActive = false;
+            IsCollapsed = false;
+
+            int minSafe = Mathf.Clamp(minSafeTilesPerRound, 1, MaxTiles);
+            int maxSafe = Mathf.Clamp(maxSafeTilesPerRound, minSafe, MaxTiles);
+            int safeCount = UnityEngine.Random.Range(minSafe, maxSafe + 1);
+
+            _shuffledIndicesBuffer.Clear();
+            for (int i = 0; i < MaxTiles; i++) _shuffledIndicesBuffer.Add(i);
+
+            for (int i = 0; i < _shuffledIndicesBuffer.Count; i++)
             {
-                IsFlickering = flickering;
+                int r = UnityEngine.Random.Range(i, _shuffledIndicesBuffer.Count);
+                (_shuffledIndicesBuffer[i], _shuffledIndicesBuffer[r]) = (_shuffledIndicesBuffer[r], _shuffledIndicesBuffer[i]);
             }
 
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+            for (int i = 0; i < MaxTiles; i++)
             {
-                if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                byte colorIdx = TileColorIndices[i];
-                bool isSafe = (colorIdx == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
-                if (!isSafe)
+                int tileIdx = _shuffledIndicesBuffer[i];
+                TileActiveStates.Set(tileIdx, true);
+
+                if (i < safeCount)
                 {
-                    tiles[i].SetFlickering(flickering);
+                    TileColorIndices.Set(tileIdx, chosenSafeColor);
+                }
+                else
+                {
+                    byte nonSafeColor;
+                    do
+                    {
+                        nonSafeColor = (byte)UnityEngine.Random.Range(0, colorCount);
+                    } while (nonSafeColor == chosenSafeColor);
+
+                    TileColorIndices.Set(tileIdx, nonSafeColor);
                 }
             }
+
+            SyncAllTilesFromNetwork();
+            OnSafeColorAnnounced?.Invoke(SafeColor);
         }
 
-        public void ExecuteCollapse()
+        public void SetCollapseWarning(bool active)
         {
-            if (Object.HasStateAuthority)
-            {
-                IsFlickering = false;
-                IsCollapsed = true;
-            }
+            if (!Object.HasStateAuthority) return;
+            IsWarningActive = active;
+            ApplyWarningVisualsToTiles(active);
+        }
 
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+        public void TriggerCollapse()
+        {
+            if (!Object.HasStateAuthority) return;
+
+            IsWarningActive = false;
+            IsCollapsed = true;
+
+            for (int i = 0; i < MaxTiles; i++)
             {
-                if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                byte colorIdx = TileColorIndices[i];
-                bool isSafe = (colorIdx == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
+                bool isSafe = TileColorIndices[i] == SafeColorIndex;
+                TileActiveStates.Set(i, isSafe);
                 if (!isSafe)
                 {
-                    tiles[i].Collapse();
+                    _slimeTimers[i] = 0f;
+                    TileSlimeStates.Set(i, false);
                 }
             }
 
-            OnCollapseTriggered?.Invoke();
+            SyncCollapseStateToTiles();
+            OnGridCollapsed?.Invoke();
         }
 
         public void RestoreAllTiles()
         {
-            if (Object.HasStateAuthority)
+            if (!Object.HasStateAuthority) return;
+
+            IsWarningActive = false;
+            IsCollapsed = false;
+
+            for (int i = 0; i < MaxTiles; i++)
             {
-                IsCollapsed = false;
-                IsFlickering = false;
+                TileActiveStates.Set(i, true);
             }
 
-            foreach (var tile in tiles)
-            {
-                if (tile != null && tile.gameObject.activeInHierarchy) tile.RestoreTile();
-            }
+            SyncAllTilesFromNetwork();
+            OnGridRestored?.Invoke();
         }
+
+        public void ApplySlimeToTileAtPosition(Vector3 worldPos, float duration)
+        {
+            if (!Object.HasStateAuthority) return;
+
+            TileController tile = GetTileAtPosition(worldPos);
+            if (tile == null || !tile.IsPhysicallyActive) return;
+
+            int idx = tile.TileIndex;
+            if (idx < 0 || idx >= MaxTiles) return;
+
+            _slimeTimers[idx] = Mathf.Max(_slimeTimers[idx], duration);
+            TileSlimeStates.Set(idx, true);
+            tile.SetSlimeState(true);
+        }
+
+        #endregion
+
+        #region Render & Change Detection
 
         public override void Render()
         {
-            GameManagerNetworked gameManager = GameManagerNetworked.Instance;
-            if (gameManager != null)
-            {
-                if (gameManager.CurrentPhase != GamePhase.VictoryScreen &&
-                    gameManager.CurrentPhase != GamePhase.LobbyWaiting &&
-                    _lastAppliedPhase != gameManager.CurrentPhase)
-                {
-                    ApplyArenaPhase(gameManager.CurrentPhase);
-                }
+            if (_changeDetector == null) return;
 
-                ConfigureRoundSurfaces(
-                    gameManager.CurrentRoundNumber,
-                    gameManager.CurrentPhase,
-                    gameManager.CurrentRoundModifier);
+            bool refreshAll = false;
+            bool refreshWarning = false;
+            bool refreshCollapse = false;
+            bool refreshSlime = false;
+
+            foreach (var change in _changeDetector.DetectChanges(this))
+            {
+                switch (change)
+                {
+                    case nameof(TileColorIndices):
+                    case nameof(SafeColorIndex):
+                        refreshAll = true;
+                        break;
+
+                    case nameof(IsWarningActive):
+                        refreshWarning = true;
+                        break;
+
+                    case nameof(IsCollapsed):
+                    case nameof(TileActiveStates):
+                        refreshCollapse = true;
+                        break;
+
+                    case nameof(TileSlimeStates):
+                        refreshSlime = true;
+                        break;
+                }
             }
 
-            // En clientes remotos, si el estado de colapso o colores no coinciden, actualizar
-            if (IsCollapsed)
+            if (refreshAll)
             {
-                for (int i = 0; i < tiles.Count && i < 64; i++)
-                {
-                    if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                    bool isSafe = (TileColorIndices[i] == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
-                    if (!isSafe && tiles[i].IsPhysicallyActive)
-                    {
-                        tiles[i].Collapse();
-                    }
-                }
+                SyncAllTilesFromNetwork();
+                OnSafeColorAnnounced?.Invoke(SafeColor);
             }
-        }
 
-        public void ApplyNetworkStateToTiles(bool forceUpdate = false)
-        {
-            if (TileColorIndices == null || tiles == null) return;
+            if (refreshWarning) ApplyWarningVisualsToTiles(IsWarningActive);
+            if (refreshSlime) SyncSlimeStateToTiles();
 
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+            if (refreshCollapse)
             {
-                if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                byte colorIdx = TileColorIndices[i];
-                Material mat = (colorMaterials != null && colorIdx < colorMaterials.Length) ? colorMaterials[colorIdx] : null;
-
-                tiles[i].SetColor((TileColorType)colorIdx, mat);
-
-                bool isSafe = (colorIdx == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
-                tiles[i].SetSafeHighlight(isSafe);
-
-                if (IsCollapsed && !isSafe)
-                {
-                    if (tiles[i].IsPhysicallyActive)
-                    {
-                        tiles[i].Collapse();
-                    }
-                }
-                else if (!IsCollapsed && !tiles[i].IsPhysicallyActive)
-                {
-                    tiles[i].RestoreTile();
-                }
+                SyncCollapseStateToTiles();
+                if (IsCollapsed) OnGridCollapsed?.Invoke();
+                else OnGridRestored?.Invoke();
             }
         }
 
-        public void ApplyArenaPhase(GamePhase phase)
+        private void SyncAllTilesFromNetwork()
         {
-            if (phase != GamePhase.Phase1_Qualification &&
-                phase != GamePhase.Phase2_SemiFinal &&
-                phase != GamePhase.Phase3_FinalDuel) return;
-            if (_lastAppliedPhase == phase) return;
-
-            _lastAppliedPhase = phase;
-            float centerX = (gridWidth - 1) * 0.5f;
-            float centerZ = (gridHeight - 1) * 0.5f;
-
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+            for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
             {
-                TileController tile = tiles[i];
+                TileController tile = _tiles[i];
                 if (tile == null) continue;
 
-                int x = i % gridWidth;
-                int z = i / gridWidth;
-                bool inArena = phase switch
-                {
-                    GamePhase.Phase1_Qualification => true,
-                    GamePhase.Phase2_SemiFinal => x >= 1 && x < gridWidth - 1 && z >= 1 && z < gridHeight - 1,
-                    GamePhase.Phase3_FinalDuel => (new Vector2(x - centerX, z - centerZ)).sqrMagnitude <= 4.1f,
-                    _ => true
-                };
-
-                if (inArena)
-                {
-                    if (!tile.gameObject.activeSelf) tile.gameObject.SetActive(true);
-                    tile.RestoreTile();
-                    tile.SetSafeHighlight(false);
-                }
-                else if (tile.gameObject.activeSelf)
-                {
-                    tile.RestoreTile();
-                    tile.SetSafeHighlight(false);
-                    tile.gameObject.SetActive(false);
-                }
+                tile.RestoreImmediate();
+                tile.SetColor((TileColorType)TileColorIndices[i]);
+                tile.SetSlimeState(TileSlimeStates[i]);
             }
 
-            _lastSurfaceRound = -1;
+            ApplyWarningVisualsToTiles(IsWarningActive);
+            if (IsCollapsed) SyncCollapseStateToTiles();
         }
 
-        public void ConfigureRoundSurfaces(int roundNumber, GamePhase phase, ArenaRoundModifier modifier)
+        private void ApplyWarningVisualsToTiles(bool warningActive)
         {
-            if (_lastSurfaceRound == roundNumber &&
-                _lastSurfacePhase == phase &&
-                _lastRoundModifier == modifier)
+            for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
             {
-                return;
-            }
+                TileController tile = _tiles[i];
+                if (tile == null) continue;
 
-            _lastSurfaceRound = roundNumber;
-            _lastSurfacePhase = phase;
-            _lastRoundModifier = modifier;
-
-            List<TileController> activeTiles = new List<TileController>();
-            foreach (TileController tile in tiles)
-            {
-                if (tile == null || !tile.gameObject.activeInHierarchy) continue;
-                tile.SetSurfaceType(TileSurfaceType.Normal);
-                activeTiles.Add(tile);
-            }
-
-            if (modifier == ArenaRoundModifier.Standard || activeTiles.Count == 0) return;
-
-            TileSurfaceType surface = modifier switch
-            {
-                ArenaRoundModifier.IceDrift => TileSurfaceType.Ice,
-                ArenaRoundModifier.BounceParty => TileSurfaceType.Trampoline,
-                ArenaRoundModifier.ElectricPulse => TileSurfaceType.ElectricGrid,
-                ArenaRoundModifier.SlimeRush => TileSurfaceType.Slime,
-                _ => TileSurfaceType.Normal
-            };
-
-            int affectedCount = phase switch
-            {
-                GamePhase.Phase2_SemiFinal => 8,
-                GamePhase.Phase3_FinalDuel => 3,
-                _ => 10
-            };
-            activeTiles.Sort((a, b) => SurfaceTileOrder(a.TileIndex, roundNumber, phase)
-                .CompareTo(SurfaceTileOrder(b.TileIndex, roundNumber, phase)));
-
-            for (int i = 0; i < Mathf.Min(affectedCount, activeTiles.Count); i++)
-            {
-                activeTiles[i].SetSurfaceType(surface);
+                bool isSafe = TileColorIndices[i] == SafeColorIndex;
+                tile.SetWarningState(warningActive && !isSafe);
             }
         }
 
-        private int SurfaceTileOrder(int tileIndex, int roundNumber, GamePhase phase)
+        private void SyncSlimeStateToTiles()
         {
-            return (tileIndex * 37 + roundNumber * 17 + (int)phase * 11) % 64;
+            for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
+            {
+                if (_tiles[i] != null)
+                    _tiles[i].SetSlimeState(TileSlimeStates[i]);
+            }
+        }
+
+        private void SyncCollapseStateToTiles()
+        {
+            for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
+            {
+                TileController tile = _tiles[i];
+                if (tile == null) continue;
+
+                bool shouldBeActive = TileActiveStates[i];
+                if (!shouldBeActive && tile.IsPhysicallyActive)
+                {
+                    tile.BeginCollapse();
+                }
+                else if (shouldBeActive && !tile.IsPhysicallyActive)
+                {
+                    tile.RestoreImmediate();
+                }
+            }
+        }
+
+        #endregion
+
+        #region Public Queries
+
+        public Vector3 GetSpawnPositionForSlot(int slotIndex)
+        {
+            if (_tiles.Count == 0) return new Vector3(0f, 1.5f, 0f);
+            int[] preferredSlots = { 18, 21, 42, 45, 19, 44, 28, 35 };
+            int tileIdx = preferredSlots[slotIndex % preferredSlots.Length];
+            return _tiles[tileIdx].transform.position + Vector3.up * 1.2f;
+        }
+
+        public bool IsPositionOnSlimedTile(Vector3 worldPos)
+        {
+            if (Object == null || !Object.IsValid || TileSlimeStates == null) return false;
+            TileController tile = GetTileAtPosition(worldPos);
+            if (tile == null || tile.TileIndex < 0 || tile.TileIndex >= MaxTiles) return false;
+            return TileSlimeStates[tile.TileIndex];
         }
 
         public TileController GetTileAtPosition(Vector3 worldPos)
         {
             TileController closest = null;
-            float minDist = float.MaxValue;
-            foreach (var tile in tiles)
+            float bestDistSqr = float.MaxValue;
+            float maxDistSqr = (tileSize * 0.75f) * (tileSize * 0.75f);
+
+            for (int i = 0; i < _tiles.Count; i++)
             {
-                if (tile == null || !tile.gameObject.activeInHierarchy) continue;
-                float d = Vector3.Distance(worldPos, tile.transform.position);
-                if (d < minDist)
+                TileController tile = _tiles[i];
+                if (tile == null || !tile.IsPhysicallyActive) continue;
+
+                Vector3 diff = worldPos - tile.transform.position;
+                diff.y = 0f;
+                float distSqr = diff.sqrMagnitude;
+                if (distSqr < bestDistSqr && distSqr <= maxDistSqr)
                 {
-                    minDist = d;
+                    bestDistSqr = distSqr;
                     closest = tile;
                 }
             }
-            return (minDist <= tileSize * 1.2f) ? closest : null;
+
+            return closest;
         }
 
-        public TileController GetActiveTileAtPosition(Vector3 worldPos)
+        public TileController GetRandomActiveTile()
         {
-            foreach (TileController tile in tiles)
+            _shuffledIndicesBuffer.Clear();
+            for (int i = 0; i < _tiles.Count; i++)
             {
-                if (tile == null || !tile.gameObject.activeInHierarchy) continue;
-
-                Vector3 difference = worldPos - tile.transform.position;
-                if (Mathf.Abs(difference.x) <= tileSize * 0.5f &&
-                    Mathf.Abs(difference.z) <= tileSize * 0.5f)
+                if (_tiles[i] != null && _tiles[i].IsPhysicallyActive)
                 {
-                    return tile;
+                    _shuffledIndicesBuffer.Add(i);
                 }
             }
 
-            return null;
+            if (_shuffledIndicesBuffer.Count == 0) return null;
+            return _tiles[_shuffledIndicesBuffer[UnityEngine.Random.Range(0, _shuffledIndicesBuffer.Count)]];
         }
 
-        public TileController GetNearestActiveTile(Vector3 worldPos)
+        public TileColorVisual GetColorVisual(TileColorType colorType)
         {
-            TileController nearest = null;
-            float minDistance = float.MaxValue;
-
-            foreach (TileController tile in tiles)
+            for (int i = 0; i < colorPalette.Length; i++)
             {
-                if (tile == null || !tile.gameObject.activeInHierarchy) continue;
-
-                float distance = (tile.transform.position - worldPos).sqrMagnitude;
-                if (distance < minDistance)
-                {
-                    minDistance = distance;
-                    nearest = tile;
-                }
+                if (colorPalette[i].colorType == colorType) return colorPalette[i];
             }
 
-            return nearest;
-        }
-
-        public TileController GetRandomSafeTile()
-        {
-            List<TileController> safeTiles = new List<TileController>();
-            for (int i = 0; i < tiles.Count && i < 64; i++)
+            return new TileColorVisual
             {
-                if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                bool isSafe = (TileColorIndices[i] == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
-                if (isSafe && tiles[i].IsPhysicallyActive)
-                {
-                    safeTiles.Add(tiles[i]);
-                }
-            }
-            if (safeTiles.Count == 0) return null;
-            return safeTiles[UnityEngine.Random.Range(0, safeTiles.Count)];
+                colorType = colorType,
+                displayName = colorType.ToDisplayName(),
+                uiColor = colorType.ToColor()
+            };
         }
 
-        public TileController GetNearestSafeTile(Vector3 worldPos)
-        {
-            TileController nearest = null;
-            float minDist = float.MaxValue;
-
-            for (int i = 0; i < tiles.Count && i < 64; i++)
-            {
-                if (tiles[i] == null || !tiles[i].gameObject.activeInHierarchy) continue;
-                bool isSafe = (TileColorIndices[i] == CurrentSafeColorIndex) || tiles[i].IsOverriddenSafe;
-                if (isSafe && tiles[i].IsPhysicallyActive)
-                {
-                    float d = Vector3.Distance(worldPos, tiles[i].transform.position);
-                    if (d < minDist)
-                    {
-                        minDist = d;
-                        nearest = tiles[i];
-                    }
-                }
-            }
-            return nearest;
-        }
+        #endregion
     }
 }

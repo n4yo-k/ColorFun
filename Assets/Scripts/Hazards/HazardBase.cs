@@ -4,33 +4,26 @@ using ColorFun.Player;
 namespace ColorFun.Hazards
 {
     /// <summary>
-    /// Base para zonas de muerte en el abismo, lava y ácido.
-    /// Ejecutado autoritativamente por el Host / Servidor.
+    /// Base para zonas de muerte (Lava / Ácido) ejecutadas autoritativamente en el Host.
     /// </summary>
     public abstract class HazardBase : MonoBehaviour
     {
         [Header("Hazard Settings")]
         [SerializeField] protected string hazardName = "Hazard";
         [SerializeField] protected GameObject deathVfxPrefab;
-        [SerializeField] protected AudioClip deathSfx;
 
         protected virtual void OnTriggerEnter(Collider other)
         {
-            var player = other.GetComponentInParent<PlayerNetworkController>();
-            if (player != null && player.IsAlive)
+            PlayerNetworkController player = other.GetComponentInParent<PlayerNetworkController>();
+            if (player != null && player.IsAlive && player.HasStateAuthority)
             {
-                OnPlayerKilled(player, other.ClosestPoint(transform.position));
-            }
-        }
+                if (deathVfxPrefab != null)
+                {
+                    Instantiate(deathVfxPrefab, other.ClosestPoint(transform.position), Quaternion.identity);
+                }
 
-        protected virtual void OnPlayerKilled(PlayerNetworkController player, Vector3 hitPoint)
-        {
-            if (deathVfxPrefab != null)
-            {
-                Instantiate(deathVfxPrefab, hitPoint, Quaternion.identity);
+                player.EliminateByHazard(hazardName);
             }
-
-            player.EliminateByHazard(hazardName);
         }
     }
 }

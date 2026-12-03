@@ -1,202 +1,194 @@
 using System;
-using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
+using ColorFun.Networking;
 using ColorFun.Player;
+using ColorFun.UI;
 
 namespace ColorFun.Ghost
 {
-    public enum GhostSabotageType : byte
-    {
-        None = 0,
-        BananaPeel = 1,     // Cáscara de plátano (ragdoll 1s)
-        TrollingMist = 2,   // Niebla troll que oscurece pantalla 1.2s
-        LightNudge = 3      // Empujón espectral leve
-    }
-
     /// <summary>
-    /// Controlador del jugador eliminado en Modo Fantasma.
-    /// Vuelo noclip acotado a la arena, recolección de ectoplasma y sabotajes en red.
+    /// Controlador del Modo Fantasma Simplificado (MVP).
+    /// Vuelo libre acotado a la arena, visibilidad tenue (alpha 0.1) o invisible para vivos,
+    /// recolección de 3 orbes de ectoplasma y activación de Niebla Trolling (1.2s) por RPC dirigido.
     /// </summary>
     public class GhostNetworkController : NetworkBehaviour
     {
-        [Header("Movement Settings")]
-        [SerializeField] private float flySpeed = 6.0f;
-        [SerializeField] private Vector3 arenaMinBounds = new Vector3(-14, 0.5f, -14);
-        [SerializeField] private Vector3 arenaMaxBounds = new Vector3(14, 8f, 14);
+        public const int EctoplasmRequired = 3;
 
-        [Header("Ectoplasm & Sabotages")]
-        [SerializeField] private int ectoChargesRequired = 3;
-        [SerializeField] private GameObject bananaPeelPrefab;
+        [Header("Flight & Bounds")]
+        [SerializeField] private float flySpeed = 7.5f;
+        [SerializeField] private Vector3 arenaMinBounds = new Vector3(-16f, 1.0f, -16f);
+        [SerializeField] private Vector3 arenaMaxBounds = new Vector3(16f, 9.0f, 16f);
 
-        [Header("Visuals (Conditional Visibility)")]
-        [SerializeField] private MeshRenderer ghostRenderer;
-        [SerializeField] private Color ghostLivingViewColor = new Color(0.8f, 0.9f, 1.0f, 0.1f);
-        [SerializeField] private Color ghostSpectatorViewColor = new Color(0.6f, 0.95f, 1.0f, 0.75f);
+        [Header("Trolling Mist Sabotage")]
+        [SerializeField] private float trollingMistDuration = 1.2f;
+        [SerializeField] private float sabotageMaxRange = 18f;
 
-        [Networked] public int EctoCharges { get; set; } = 0;
-        [Networked] public byte ReadySabotage { get; set; } = (byte)GhostSabotageType.None;
+        [Header("Conditional Visibility")]
+        [SerializeField] private Renderer[] ghostRenderers;
+        [SerializeField] private bool hideCompletelyFromLiving = false;
+        [SerializeField, Range(0f, 1f)] private float livingObserverAlpha = 0.1f;
+        [SerializeField, Range(0f, 1f)] private float ghostObserverAlpha = 0.75f;
 
-        public event Action<int> OnEctoCollected;
-        public event Action<GhostSabotageType> OnSabotageReady;
+        [Networked] public int EctoplasmCount { get; set; }
+        [Networked] public NetworkBool HasTrollingMist { get; set; }
 
-        private CharacterController _cc;
+        public event Action<int> OnEctoplasmChanged;
+        public event Action<bool> OnSabotageReadyChanged;
 
-        private void Awake()
+        private ChangeDetector _changeDetector;
+        private MaterialPropertyBlock _propBlock;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
+        public override void Spawned()
         {
-            _cc = GetComponent<CharacterController>();
-        }
+            _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+            _propBlock = new MaterialPropertyBlock();
 
-        public void ActivateGhost(Vector3 spawnPosition)
-        {
-            transform.position = spawnPosition;
-            if (_cc != null) _cc.enabled = false; // Sin colisión física con vivos
+            if (ghostRenderers == null || ghostRenderers.Length == 0)
+            {
+                ghostRenderers = GetComponentsInChildren<Renderer>(true);
+            }
 
-            UpdateVisibility(false);
-        }
-
-        public void UpdateVisibility(bool isViewerGhost)
-        {
-            if (ghostRenderer == null) return;
-            // Si el observador es vivo, es casi invisible (alpha 0.1)
-            // Si el observador es fantasma, es claramente visible
-            Color c = isViewerGhost ? ghostSpectatorViewColor : ghostLivingViewColor;
-            ghostRenderer.material.color = c;
+            UpdateConditionalVisibility();
         }
 
         public override void FixedUpdateNetwork()
         {
-            if (!Object.HasInputAuthority && !Application.isEditor) return;
-
-            // Movimiento de vuelo 3D (WASD + Espacio/Ctrl para altura)
-            float h = Input.GetAxisRaw("Horizontal");
-            float v = Input.GetAxisRaw("Vertical");
-            float up = 0f;
-            if (Input.GetKey(KeyCode.Space)) up += 1f;
-            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.C)) up -= 1f;
-
-            Vector3 move = (new Vector3(h, up, v)).normalized * flySpeed * Runner.DeltaTime;
-            transform.position += move;
-
-            // Acotar a la arena
-            Vector3 p = transform.position;
-            p.x = Mathf.Clamp(p.x, arenaMinBounds.x, arenaMaxBounds.x);
-            p.y = Mathf.Clamp(p.y, arenaMinBounds.y, arenaMaxBounds.y);
-            p.z = Mathf.Clamp(p.z, arenaMinBounds.z, arenaMaxBounds.z);
-            transform.position = p;
-
-            // Uso de sabotaje
-            if (Input.GetKeyDown(KeyCode.E) && ReadySabotage != (byte)GhostSabotageType.None)
+            if (GetInput(out NetworkInputData input))
             {
-                TriggerSabotage();
+                float vertical = 0f;
+                if (input.IsVerticalUpHeld) vertical += 1f;
+                if (input.IsVerticalDownHeld) vertical -= 1f;
+
+                Vector3 move = new Vector3(input.Movement.x, vertical, input.Movement.y);
+                if (move.sqrMagnitude > 1f) move.Normalize();
+
+                Vector3 nextPos = transform.position + move * (flySpeed * Runner.DeltaTime);
+                nextPos.x = Mathf.Clamp(nextPos.x, arenaMinBounds.x, arenaMaxBounds.x);
+                nextPos.y = Mathf.Clamp(nextPos.y, arenaMinBounds.y, arenaMaxBounds.y);
+                nextPos.z = Mathf.Clamp(nextPos.z, arenaMinBounds.z, arenaMaxBounds.z);
+                transform.position = nextPos;
+
+                if (move.sqrMagnitude > 0.01f)
+                {
+                    Vector3 look = new Vector3(move.x, 0f, move.z);
+                    if (look.sqrMagnitude > 0.001f)
+                        transform.rotation = Quaternion.LookRotation(look, Vector3.up);
+                }
+
+                if (Object.HasStateAuthority && input.IsUsePowerUpHeld && HasTrollingMist)
+                {
+                    TryTriggerTrollingMist();
+                }
             }
         }
 
-        public void AddEctoOrb()
+        public void CollectEctoplasmOrb()
         {
-            EctoCharges++;
-            OnEctoCollected?.Invoke(EctoCharges);
+            if (!Object.HasStateAuthority || HasTrollingMist) return;
 
-            if (EctoCharges >= ectoChargesRequired)
+            EctoplasmCount++;
+            if (EctoplasmCount >= EctoplasmRequired)
             {
-                EctoCharges = 0;
-                ReadySabotage = (byte)UnityEngine.Random.Range(1, 4);
-                OnSabotageReady?.Invoke((GhostSabotageType)ReadySabotage);
+                EctoplasmCount = 0;
+                HasTrollingMist = true;
             }
         }
 
-        private void TriggerSabotage()
+        private void TryTriggerTrollingMist()
         {
-            var sabotage = (GhostSabotageType)ReadySabotage;
-            ReadySabotage = (byte)GhostSabotageType.None;
+            PlayerNetworkController target = FindNearestLivingPlayer();
+            if (target == null) return;
 
-            switch (sabotage)
-            {
-                case GhostSabotageType.BananaPeel:
-                    SpawnBananaPeel();
-                    break;
-                case GhostSabotageType.TrollingMist:
-                    ApplyTrollingMistToNearestPlayer();
-                    break;
-                case GhostSabotageType.LightNudge:
-                    ApplyNudgeToNearestPlayer();
-                    break;
-            }
+            HasTrollingMist = false;
+            RPC_TriggerTrollingMist(target.Object.InputAuthority, trollingMistDuration);
         }
 
-        private void SpawnBananaPeel()
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_TriggerTrollingMist([RpcTarget] PlayerRef targetPlayer, float duration)
         {
-            Vector3 floorPos = new Vector3(transform.position.x, 0.2f, transform.position.z);
-            if (bananaPeelPrefab != null)
-            {
-                Instantiate(bananaPeelPrefab, floorPos, Quaternion.identity);
-            }
-            else
-            {
-                GameObject banana = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                banana.name = "SpectralBananaPeel";
-                banana.transform.position = floorPos;
-                banana.transform.localScale = new Vector3(0.5f, 0.05f, 0.5f);
-                banana.GetComponent<Collider>().isTrigger = true;
-                banana.AddComponent<SpectralBananaTrap>();
-            }
-        }
+            if (Runner != null && targetPlayer != Runner.LocalPlayer) return;
 
-        private void ApplyTrollingMistToNearestPlayer()
-        {
-            var nearest = FindNearestLivingPlayer();
-            if (nearest != null)
+            if (GameHUD.Instance != null)
             {
-                nearest.ApplySlowDebuff(1.2f);
-            }
-        }
-
-        private void ApplyNudgeToNearestPlayer()
-        {
-            var nearest = FindNearestLivingPlayer();
-            if (nearest != null)
-            {
-                Vector3 pushDir = (nearest.transform.position - transform.position).normalized;
-                nearest.ApplyExternalImpulse((pushDir + Vector3.up * 0.1f).normalized * 4.0f);
+                GameHUD.Instance.ActivateTrollingMistOverlay(duration);
             }
         }
 
         private PlayerNetworkController FindNearestLivingPlayer()
         {
-            PlayerNetworkController closest = null;
-            float minDist = float.MaxValue;
-            var allPlayers = FindObjectsByType<PlayerNetworkController>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            foreach (var p in allPlayers)
+            PlayerNetworkController best = null;
+            float bestDistSqr = sabotageMaxRange * sabotageMaxRange;
+
+            PlayerNetworkController[] players = FindObjectsByType<PlayerNetworkController>();
+            for (int i = 0; i < players.Length; i++)
             {
-                if (p.IsAlive)
+                PlayerNetworkController p = players[i];
+                if (p == null || !p.IsAlive) continue;
+
+                float distSqr = (p.transform.position - transform.position).sqrMagnitude;
+                if (distSqr <= bestDistSqr)
                 {
-                    float d = Vector3.Distance(transform.position, p.transform.position);
-                    if (d < minDist)
-                    {
-                        minDist = d;
-                        closest = p;
-                    }
+                    bestDistSqr = distSqr;
+                    best = p;
                 }
             }
-            return closest;
-        }
-    }
 
-    /// <summary>
-    /// Cáscara de plátano espectral: resbala al jugador vivo que la pisa durante 1 segundo.
-    /// </summary>
-    public class SpectralBananaTrap : MonoBehaviour
-    {
-        private void OnTriggerEnter(Collider other)
+            return best;
+        }
+
+        public override void Render()
         {
-            var player = other.GetComponentInParent<PlayerNetworkController>();
-            if (player != null && player.IsAlive)
+            if (_changeDetector != null)
             {
-                Vector3 slipDir = player.transform.forward * 8f;
-                player.ApplyExternalImpulse(slipDir);
-                player.ApplySlowDebuff(1.0f);
-                Destroy(gameObject);
+                foreach (var change in _changeDetector.DetectChanges(this))
+                {
+                    if (change == nameof(EctoplasmCount))
+                        OnEctoplasmChanged?.Invoke(EctoplasmCount);
+                    else if (change == nameof(HasTrollingMist))
+                        OnSabotageReadyChanged?.Invoke(HasTrollingMist);
+                }
             }
+
+            UpdateConditionalVisibility();
+        }
+
+        private void UpdateConditionalVisibility()
+        {
+            if (ghostRenderers == null || ghostRenderers.Length == 0) return;
+
+            bool localViewerIsLiving = IsLocalViewerLiving();
+            bool shouldHide = localViewerIsLiving && hideCompletelyFromLiving && !Object.HasInputAuthority;
+            float targetAlpha = (localViewerIsLiving && !Object.HasInputAuthority) ? livingObserverAlpha : ghostObserverAlpha;
+
+            for (int i = 0; i < ghostRenderers.Length; i++)
+            {
+                Renderer rend = ghostRenderers[i];
+                if (rend == null) continue;
+
+                rend.enabled = !shouldHide;
+                if (shouldHide) continue;
+
+                if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
+                rend.GetPropertyBlock(_propBlock);
+                Color c = new Color(0.55f, 0.92f, 1.0f, targetAlpha);
+                _propBlock.SetColor(BaseColorId, c);
+                rend.SetPropertyBlock(_propBlock);
+            }
+        }
+
+        private bool IsLocalViewerLiving()
+        {
+            if (Runner == null) return false;
+            if (Runner.TryGetPlayerObject(Runner.LocalPlayer, out NetworkObject localPlayerObj) &&
+                localPlayerObj != null &&
+                localPlayerObj.TryGetComponent(out PlayerNetworkController pnc))
+            {
+                return pnc.IsAlive;
+            }
+            return false;
         }
     }
 }

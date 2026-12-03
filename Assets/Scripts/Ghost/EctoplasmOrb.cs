@@ -1,43 +1,53 @@
+using Fusion;
 using UnityEngine;
 
 namespace ColorFun.Ghost
 {
     /// <summary>
-    /// Orbe de ectoplasma flotante en el aire para jugadores en Modo Fantasma.
+    /// Orbe de ectoplasma en red recolectable por jugadores en Modo Fantasma.
     /// </summary>
-    public class EctoplasmOrb : MonoBehaviour
+    public class EctoplasmOrb : NetworkBehaviour
     {
-        [SerializeField] private float bobbingSpeed = 3f;
+        [Header("Animation & VFX")]
+        [SerializeField] private float bobbingSpeed = 3.0f;
         [SerializeField] private float bobbingHeight = 0.35f;
         [SerializeField] private float rotationSpeed = 120f;
-        [SerializeField] private GameObject collectVfx;
+        [SerializeField] private GameObject collectVfxPrefab;
 
-        private Vector3 _basePos;
+        [Networked] public NetworkBool IsCollected { get; set; }
 
-        private void Start()
+        private Vector3 _basePosition;
+
+        public override void Spawned()
         {
-            _basePos = transform.position;
+            _basePosition = transform.position;
         }
 
-        private void Update()
+        public override void Render()
         {
+            if (IsCollected) return;
+
             float yOffset = Mathf.Sin(Time.time * bobbingSpeed) * bobbingHeight;
-            transform.position = _basePos + Vector3.up * yOffset;
+            transform.position = _basePosition + Vector3.up * yOffset;
             transform.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.World);
         }
 
         private void OnTriggerEnter(Collider other)
         {
-            var ghost = other.GetComponentInParent<GhostNetworkController>();
-            if (ghost != null)
+            if (!Object.HasStateAuthority || IsCollected) return;
+
+            GhostNetworkController ghost = other.GetComponentInParent<GhostNetworkController>();
+            if (ghost == null || ghost.HasTrollingMist) return;
+
+            IsCollected = true;
+            ghost.CollectEctoplasmOrb();
+
+            if (collectVfxPrefab != null)
             {
-                ghost.AddEctoOrb();
-                if (collectVfx != null)
-                {
-                    Instantiate(collectVfx, transform.position, Quaternion.identity);
-                }
-                Destroy(gameObject);
+                Instantiate(collectVfxPrefab, transform.position, Quaternion.identity);
             }
+
+            Runner.Despawn(Object);
         }
     }
 }

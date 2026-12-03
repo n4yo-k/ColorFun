@@ -44,6 +44,12 @@ namespace ColorFun.Utils
         public static bool GetKeyDown(KeyCode legacyKey, string newKeyName = "")
         {
 #if ENABLE_INPUT_SYSTEM
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                if (legacyKey == KeyCode.Mouse0) return mouse.leftButton.wasPressedThisFrame;
+                if (legacyKey == KeyCode.Mouse1) return mouse.rightButton.wasPressedThisFrame;
+            }
             var kb = Keyboard.current;
             if (kb != null)
             {
@@ -52,6 +58,8 @@ namespace ColorFun.Utils
                     case KeyCode.Space: return kb.spaceKey.wasPressedThisFrame;
                     case KeyCode.F: return kb.fKey.wasPressedThisFrame;
                     case KeyCode.E: return kb.eKey.wasPressedThisFrame;
+                    case KeyCode.LeftShift: return kb.leftShiftKey.wasPressedThisFrame;
+                    case KeyCode.C: return kb.cKey.wasPressedThisFrame;
                     case KeyCode.Tab: return kb.tabKey.wasPressedThisFrame;
                     case KeyCode.Alpha1: return kb.digit1Key.wasPressedThisFrame;
                     case KeyCode.Alpha2: return kb.digit2Key.wasPressedThisFrame;
@@ -73,6 +81,39 @@ namespace ColorFun.Utils
             try
             {
                 return Input.GetKeyDown(legacyKey);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool GetKey(KeyCode legacyKey)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                if (legacyKey == KeyCode.Mouse0) return mouse.leftButton.isPressed;
+                if (legacyKey == KeyCode.Mouse1) return mouse.rightButton.isPressed;
+            }
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                switch (legacyKey)
+                {
+                    case KeyCode.Space: return kb.spaceKey.isPressed;
+                    case KeyCode.F: return kb.fKey.isPressed;
+                    case KeyCode.E: return kb.eKey.isPressed;
+                    case KeyCode.LeftShift: return kb.leftShiftKey.isPressed;
+                    case KeyCode.C: return kb.cKey.isPressed;
+                }
+            }
+#endif
+
+            try
+            {
+                return Input.GetKey(legacyKey);
             }
             catch
             {

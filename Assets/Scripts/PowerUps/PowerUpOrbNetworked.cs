@@ -1,108 +1,155 @@
-using System;
 using Fusion;
 using UnityEngine;
+using ColorFun.Core;
+using ColorFun.Networking;
 using ColorFun.Player;
-using ColorFun.Grid;
 
 namespace ColorFun.PowerUps
 {
     /// <summary>
-    /// Orbe flotante de power-up recolectable en el mapa sincronizado en red.
+    /// Orbe de Power-Up en red para el MVP (Soplador, Martillo, Slime).
+    /// Soporta intercambio automático de prefab visual según el bioma activo (Lava vs Hielo).
     /// </summary>
     public class PowerUpOrbNetworked : NetworkBehaviour
     {
-        [Header("Settings")]
-        [SerializeField] private PowerUpType powerUpType = PowerUpType.IndustrialBlower;
-        [SerializeField] private int defaultCharges = 2;
+        [Header("Animation & Feedback")]
         [SerializeField] private float bobbingSpeed = 2.5f;
         [SerializeField] private float bobbingHeight = 0.25f;
         [SerializeField] private float rotationSpeed = 90f;
-        [SerializeField] private MeshRenderer orbRenderer;
+        [SerializeField] private GameObject collectVfxPrefab;
 
-        [Header("VFX & SFX")]
-        [SerializeField] private GameObject collectVfx;
+        [Header("Modular Visual Slots (Fallback si BiomeConfig no define prefab)")]
+        [SerializeField] private Transform visualMountRoot;
+        [SerializeField] private GameObject defaultBlowerVisual;
+        [SerializeField] private GameObject defaultHammerVisual;
+        [SerializeField] private GameObject defaultSlimeVisual;
 
+        [Networked] public PowerUpType AssignedType { get; set; }
+        [Networked] public BiomeType ActiveBiomeVisual { get; set; }
         [Networked] public NetworkBool IsCollected { get; set; }
 
         private Vector3 _basePosition;
-        private MaterialPropertyBlock _propBlock;
-        private static readonly int BaseColorProp = Shader.PropertyToID("_BaseColor");
-        private static readonly int EmissionColorProp = Shader.PropertyToID("_EmissionColor");
+        private GameObject _runtimeBiomeVisual;
+        private ChangeDetector _changeDetector;
 
-        private void Awake()
+        public void InitializeOnHost(PowerUpType type, BiomeType biome, Vector3 spawnPosition)
         {
-            if (orbRenderer == null) orbRenderer = GetComponentInChildren<MeshRenderer>();
-            _basePosition = transform.position;
-            _propBlock = new MaterialPropertyBlock();
-            UpdateOrbVisualColor();
+            AssignedType = type;
+            ActiveBiomeVisual = biome;
+            IsCollected = false;
+            _basePosition = spawnPosition;
+            transform.position = spawnPosition;
+            RefreshVisual();
         }
 
-        public void Initialize(PowerUpType type, Vector3 spawnPos)
+        public override void Spawned()
         {
-            powerUpType = type;
-            _basePosition = spawnPos;
-            transform.position = spawnPos;
-            IsCollected = false;
-            UpdateOrbVisualColor();
+            _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+            _basePosition = transform.position;
+            RefreshVisual();
         }
 
         public override void Render()
         {
-            if (IsCollected)
+            if (_changeDetector != null)
             {
-                if (gameObject.activeSelf) gameObject.SetActive(false);
-                return;
+                foreach (var change in _changeDetector.DetectChanges(this))
+                {
+                    if (change == nameof(AssignedType) || change == nameof(ActiveBiomeVisual))
+                    {
+                        RefreshVisual();
+                    }
+                }
             }
 
-            if (!gameObject.activeSelf) gameObject.SetActive(true);
+            if (IsCollected) return;
 
-            // Animación flotante
             float yOffset = Mathf.Sin(Time.time * bobbingSpeed) * bobbingHeight;
-            transform.position = _basePosition + Vector3.up * (yOffset + 0.8f);
+            transform.position = _basePosition + Vector3.up * (yOffset + 0.85f);
             transform.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.World);
         }
 
         private void OnTriggerEnter(Collider other)
         {
-            if (IsCollected) return;
+            if (!Object.HasStateAuthority || IsCollected) return;
 
-            var player = other.GetComponentInParent<PlayerNetworkController>();
-            if (player != null && player.IsAlive)
+            PlayerNetworkController player = other.GetComponentInParent<PlayerNetworkController>();
+            if (player == null || !player.IsAlive) return;
+
+            IsCollected = true;
+            int charges = GetDefaultChargesFor(AssignedType);
+            player.AssignPowerUp(AssignedType, charges);
+
+            if (collectVfxPrefab != null)
             {
-                if (Object.HasStateAuthority)
-                {
-                    IsCollected = true;
-                    player.AssignPowerUp(powerUpType, defaultCharges);
+                Instantiate(collectVfxPrefab, transform.position, Quaternion.identity);
+            }
 
-                    if (collectVfx != null)
-                    {
-                        Instantiate(collectVfx, transform.position, Quaternion.identity);
-                    }
-                }
+            Runner.Despawn(Object);
+        }
+
+        private int GetDefaultChargesFor(PowerUpType type)
+        {
+            return type switch
+            {
+                PowerUpType.IndustrialBlower => 2,
+                PowerUpType.BounceHammer => 1,
+                PowerUpType.SlimeBomb => 1,
+                _ => 0
+            };
+        }
+
+        private void RefreshVisual()
+        {
+            if (_runtimeBiomeVisual != null)
+            {
+                Destroy(_runtimeBiomeVisual);
+                _runtimeBiomeVisual = null;
+            }
+
+            if (defaultBlowerVisual != null) defaultBlowerVisual.SetActive(false);
+            if (defaultHammerVisual != null) defaultHammerVisual.SetActive(false);
+            if (defaultSlimeVisual != null) defaultSlimeVisual.SetActive(false);
+
+            GameObject biomePrefab = ResolveBiomeVisualPrefab();
+            if (biomePrefab != null)
+            {
+                Transform mount = visualMountRoot != null ? visualMountRoot : transform;
+                _runtimeBiomeVisual = Instantiate(biomePrefab, mount);
+                _runtimeBiomeVisual.transform.localPosition = Vector3.zero;
+                _runtimeBiomeVisual.transform.localRotation = Quaternion.identity;
+                return;
+            }
+
+            switch (AssignedType)
+            {
+                case PowerUpType.IndustrialBlower:
+                    if (defaultBlowerVisual != null) defaultBlowerVisual.SetActive(true);
+                    break;
+                case PowerUpType.BounceHammer:
+                    if (defaultHammerVisual != null) defaultHammerVisual.SetActive(true);
+                    break;
+                case PowerUpType.SlimeBomb:
+                    if (defaultSlimeVisual != null) defaultSlimeVisual.SetActive(true);
+                    break;
             }
         }
 
-        private void UpdateOrbVisualColor()
+        private GameObject ResolveBiomeVisualPrefab()
         {
-            if (orbRenderer == null) return;
-            TileColorType paletteColor = powerUpType switch
-            {
-                PowerUpType.IndustrialBlower => TileColorType.Blue,
-                PowerUpType.SlimeBomb => TileColorType.Green,
-                PowerUpType.TileOverrideHack => TileColorType.Purple,
-                PowerUpType.RepulsorMagnet => TileColorType.Red,
-                PowerUpType.SpeedFruit => TileColorType.Yellow,
-                PowerUpType.SlowdownCannon => TileColorType.Orange,
-                PowerUpType.GiantBounceHammer => TileColorType.Red,
-                PowerUpType.DisplacementLaser => TileColorType.Blue,
-                _ => TileColorType.Cyan
-            };
-            Color orbColor = paletteColor.ToColor();
+            BiomeConfigSO config = GameManagerNetworked.Instance != null
+                ? GameManagerNetworked.Instance.GetActiveBiomeConfig()
+                : null;
 
-            orbRenderer.GetPropertyBlock(_propBlock);
-            _propBlock.SetColor(BaseColorProp, orbColor);
-            _propBlock.SetColor(EmissionColorProp, orbColor * 2.0f);
-            orbRenderer.SetPropertyBlock(_propBlock);
+            if (config == null) return null;
+
+            return AssignedType switch
+            {
+                PowerUpType.IndustrialBlower => config.blowerVisualPrefab,
+                PowerUpType.BounceHammer => config.hammerVisualPrefab,
+                PowerUpType.SlimeBomb => config.slimeVisualPrefab,
+                _ => null
+            };
         }
     }
 }

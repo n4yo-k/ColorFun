@@ -12,6 +12,7 @@ namespace ColorFun.Maps
 
         [SerializeField] private AudioSource audioSource;
         [SerializeField, Range(0f, 1f)] private float proceduralVolume = 0.55f;
+        [SerializeField, Range(0f, 1f)] private float abyssAmbientVolume = 0.22f;
 
         private readonly Dictionary<MapMechanicType, AudioClip> _proceduralClips =
             new Dictionary<MapMechanicType, AudioClip>();
@@ -19,6 +20,8 @@ namespace ColorFun.Maps
         private AudioClip _proceduralIceJumpClip;
         private AudioClip _proceduralAcidBubbleClip;
         private AudioClip _proceduralTrampolineBounceClip;
+        private AudioClip _proceduralAbyssAmbientClip;
+        private AudioSource _abyssAmbientSource;
 
         private void Awake()
         {
@@ -125,6 +128,55 @@ namespace ColorFun.Maps
             }
 
             audioSource.PlayOneShot(_proceduralTrampolineBounceClip, proceduralVolume);
+        }
+
+        public void SetAbyssAmbient(bool active)
+        {
+            if (!active)
+            {
+                if (_abyssAmbientSource != null)
+                    _abyssAmbientSource.Stop();
+                return;
+            }
+
+            if (_abyssAmbientSource == null)
+            {
+                GameObject ambientObject = new GameObject("Abyss_Ambient_Audio");
+                ambientObject.transform.SetParent(transform, false);
+                _abyssAmbientSource = ambientObject.AddComponent<AudioSource>();
+                _abyssAmbientSource.playOnAwake = false;
+                _abyssAmbientSource.loop = true;
+                _abyssAmbientSource.spatialBlend = 0f;
+                _abyssAmbientSource.volume = abyssAmbientVolume;
+                _abyssAmbientSource.clip = GetProceduralAbyssAmbient();
+            }
+
+            if (!_abyssAmbientSource.isPlaying)
+                _abyssAmbientSource.Play();
+        }
+
+        private AudioClip GetProceduralAbyssAmbient()
+        {
+            if (_proceduralAbyssAmbientClip != null) return _proceduralAbyssAmbientClip;
+
+            const float duration = 2f;
+            int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[sampleCount];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SampleRate;
+                float pulse = 0.38f + 0.62f *
+                    (0.5f + 0.5f * Mathf.Sin(2f * Mathf.PI * 0.5f * t));
+                float lowTone = Mathf.Sin(2f * Mathf.PI * 41f * t) * 0.62f;
+                float subTone = Mathf.Sin(2f * Mathf.PI * 53f * t) * 0.27f;
+                float overtone = Mathf.Sin(2f * Mathf.PI * 82f * t) * 0.11f;
+                samples[i] = Mathf.Clamp((lowTone + subTone + overtone) * pulse * 0.55f, -1f, 1f);
+            }
+
+            _proceduralAbyssAmbientClip = AudioClip.Create(
+                "Abyss_Gravitational_Pulse", sampleCount, 1, SampleRate, false);
+            _proceduralAbyssAmbientClip.SetData(samples, 0);
+            return _proceduralAbyssAmbientClip;
         }
 
         private AudioClip GetProceduralAcidBubble()
@@ -281,6 +333,7 @@ namespace ColorFun.Maps
             if (_proceduralIceJumpClip != null) Destroy(_proceduralIceJumpClip);
             if (_proceduralAcidBubbleClip != null) Destroy(_proceduralAcidBubbleClip);
             if (_proceduralTrampolineBounceClip != null) Destroy(_proceduralTrampolineBounceClip);
+            if (_proceduralAbyssAmbientClip != null) Destroy(_proceduralAbyssAmbientClip);
         }
     }
 }

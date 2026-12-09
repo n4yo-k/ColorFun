@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: Abyss
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: Abismo Gravitacional
+  specialMechanic: 5
+  skyColor: {r: 0.035, g: 0.015, b: 0.12, a: 1}
+  fogColor: {r: 0.008, g: 0.004, b: 0.032, a: 1}
+  fogDensity: 0.016
+  skyboxMaterial: {fileID: 2100000, guid: 837216480e74b4c4eab9b15ef4d6d0c6, type: 2}
+  directionalLightColor: {r: 0.38, g: 0.22, b: 0.78, a: 1}
+  directionalLightIntensity: 1.2
+  stadiumRingColor: {r: 0.55, g: 0.12, b: 1, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: cac38e8213776bf429cd827d7b30dfa2, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: 4356867243b34084598c3c8592561068, type: 2}
+  gravityMultiplier: 1
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

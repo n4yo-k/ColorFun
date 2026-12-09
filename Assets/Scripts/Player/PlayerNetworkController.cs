@@ -230,6 +230,7 @@ namespace ColorFun.Player
                 _ncc.Move(Vector3.zero);
             }
 
+            ApplyAbyssAttraction();
             UpdateAcidStepTracking();
             UpdateTrampolineContact();
             UpdateLavaExposure();
@@ -262,6 +263,24 @@ namespace ColorFun.Player
                 _ncc.braking = decel * frictionMultiplier;
             }
             _ncc.gravity = _baseGravity * gravityMultiplier;
+        }
+
+        private void ApplyAbyssAttraction()
+        {
+            if (IsInLobby || (!Object.HasStateAuthority && !Object.HasInputAuthority))
+                return;
+
+            AbyssMapMechanic abyssMechanic = AbyssMapMechanic.Instance;
+            if (abyssMechanic == null)
+                return;
+
+            Vector3 acceleration = abyssMechanic.GetAttractionAcceleration(transform.position);
+            if (acceleration.sqrMagnitude <= 0f)
+                return;
+
+            Vector3 velocity = _ncc.Velocity;
+            velocity += acceleration * Runner.DeltaTime;
+            _ncc.Velocity = velocity;
         }
 
         private void ExecuteMeleeTackle()

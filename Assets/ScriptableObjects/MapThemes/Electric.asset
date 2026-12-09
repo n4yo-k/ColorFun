@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: Electric
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: Malla Electrificada
+  specialMechanic: 3
+  skyColor: {r: 0.025, g: 0.075, b: 0.22, a: 1}
+  fogColor: {r: 0.008, g: 0.018, b: 0.065, a: 1}
+  fogDensity: 0.015
+  skyboxMaterial: {fileID: 2100000, guid: c116e1f320f90b24bb58f21c815e67ed, type: 2}
+  directionalLightColor: {r: 0.18, g: 0.48, b: 1, a: 1}
+  directionalLightIntensity: 1.65
+  stadiumRingColor: {r: 0.08, g: 0.46, b: 1, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: 828ba94e33014634592733d5362a9b05, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: 247fe4b3a9368004e9198643ce25b652, type: 2}
+  gravityMultiplier: 1
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

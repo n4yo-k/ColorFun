@@ -17,6 +17,7 @@ namespace ColorFun.Maps
             new Dictionary<MapMechanicType, AudioClip>();
         private AudioClip _proceduralSizzleClip;
         private AudioClip _proceduralIceJumpClip;
+        private AudioClip _proceduralAcidBubbleClip;
 
         private void Awake()
         {
@@ -74,6 +75,48 @@ namespace ColorFun.Maps
 
             AudioClip clip = overrideClip != null ? overrideClip : GetProceduralIceJump();
             audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        public void PlayAcidBubble()
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el burbujeo de ácido.", this);
+                return;
+            }
+
+            audioSource.PlayOneShot(GetProceduralAcidBubble(), proceduralVolume);
+        }
+
+        private AudioClip GetProceduralAcidBubble()
+        {
+            if (_proceduralAcidBubbleClip != null) return _proceduralAcidBubbleClip;
+
+            const int sampleRate = 22050;
+            const float duration = 0.38f;
+            int sampleCount = Mathf.CeilToInt(sampleRate * duration);
+            float[] samples = new float[sampleCount];
+            uint noiseState = 327191u;
+            float phase = 0f;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)sampleRate;
+                float normalized = t / duration;
+                float frequency = Mathf.Lerp(260f, 78f, normalized);
+                phase += 2f * Mathf.PI * frequency / sampleRate;
+                noiseState = noiseState * 1664525u + 1013904223u;
+                float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                float pulse = 0.45f + 0.55f * Mathf.Max(0f, Mathf.Sin(normalized * Mathf.PI * 5f));
+                float envelope = Mathf.Pow(1f - normalized, 2.2f) * Mathf.Min(1f, normalized * 32f);
+                float bubble = Mathf.Sin(phase) * 0.7f + Mathf.Sin(phase * 1.83f) * 0.18f + noise * 0.16f;
+                samples[i] = Mathf.Clamp(bubble * pulse * envelope, -1f, 1f);
+            }
+
+            _proceduralAcidBubbleClip = AudioClip.Create("Acid_Viscous_Bubble", sampleCount, 1, sampleRate, false);
+            _proceduralAcidBubbleClip.SetData(samples, 0);
+            return _proceduralAcidBubbleClip;
         }
 
         private AudioClip GetProceduralIceJump()
@@ -198,6 +241,7 @@ namespace ColorFun.Maps
             _proceduralClips.Clear();
             if (_proceduralSizzleClip != null) Destroy(_proceduralSizzleClip);
             if (_proceduralIceJumpClip != null) Destroy(_proceduralIceJumpClip);
+            if (_proceduralAcidBubbleClip != null) Destroy(_proceduralAcidBubbleClip);
         }
     }
 }

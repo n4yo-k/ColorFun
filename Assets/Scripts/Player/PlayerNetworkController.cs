@@ -62,6 +62,8 @@ namespace ColorFun.Player
         [Networked] public int TackleSwingCounter { get; set; }
         [Networked] public int PowerUpUseCounter { get; set; }
         [Networked] public int PowerUpPickupCounter { get; set; }
+        [Networked] private int AcidStepCounter { get; set; }
+        [Networked] private int TrackedAcidTileIndex { get; set; } = -1;
         [Networked] private int IceJumpCounter { get; set; }
         [Networked] private int OverheatTileIndex { get; set; } = -1;
         [Networked] private TickTimer OverheatExposureTimer { get; set; }
@@ -85,6 +87,7 @@ namespace ColorFun.Player
         private float _baseGravity;
         private int _lastPlayedLavaBurnCounter;
         private int _lastPlayedIceJumpCounter;
+        private int _lastPlayedAcidStepCounter;
         private float _nextIceFrostTime;
 
         private void Awake()
@@ -102,6 +105,7 @@ namespace ColorFun.Player
             _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
             _lastPlayedLavaBurnCounter = LavaBurnCounter;
             _lastPlayedIceJumpCounter = IceJumpCounter;
+            _lastPlayedAcidStepCounter = AcidStepCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
@@ -122,6 +126,7 @@ namespace ColorFun.Player
             {
                 _gameManager.RegisterPlayer(Object.InputAuthority);
                 ResetLavaExposure();
+                ResetAcidTracking();
             }
 
             if (Object.HasStateAuthority && _gameManager != null
@@ -169,7 +174,15 @@ namespace ColorFun.Player
 
             // 3. Aplicar penalización del 80% si pisa baldosa con Slime
             bool onSlime = _tileGrid != null && _tileGrid.IsPositionOnSlimedTile(transform.position);
-            _ncc.maxSpeed = onSlime ? baseMoveSpeed * slimeSpeedMultiplier : baseMoveSpeed;
+            AcidMapMechanic acidMechanic = AcidMapMechanic.Instance;
+            int acidTileIndex = -1;
+            bool onAcid = _ncc.Grounded && acidMechanic != null &&
+                          acidMechanic.TryGetAcidTileIndex(transform.position, out acidTileIndex);
+            _ncc.maxSpeed = onSlime
+                ? baseMoveSpeed * slimeSpeedMultiplier
+                : onAcid
+                    ? baseMoveSpeed * AcidMapMechanic.MovementSpeedMultiplier
+                    : baseMoveSpeed;
 
             // 4. Leer input de red
             if (GetInput(out NetworkInputData input))
@@ -209,6 +222,7 @@ namespace ColorFun.Player
                 _ncc.Move(Vector3.zero);
             }
 
+            UpdateAcidStepTracking();
             UpdateLavaExposure();
             NetworkedSpeed = new Vector2(_ncc.Velocity.x, _ncc.Velocity.z).magnitude;
         }
@@ -404,6 +418,7 @@ namespace ColorFun.Player
             if (!Object.HasStateAuthority || !IsAlive) return;
 
             ResetLavaExposure();
+            ResetAcidTracking();
             IsAlive = false;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
@@ -453,6 +468,7 @@ namespace ColorFun.Player
             IsInLobby = true;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
+            ResetAcidTracking();
             ResetLavaExposure();
             TackleCooldownTimer = TickTimer.None;
             KnockbackHitstunTimer = TickTimer.None;
@@ -475,6 +491,7 @@ namespace ColorFun.Player
                 IsInLobby = returnToLobby;
                 EquippedPowerUp = PowerUpType.None;
                 PowerUpCharges = 0;
+                ResetAcidTracking();
                 ResetLavaExposure();
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
@@ -534,6 +551,12 @@ namespace ColorFun.Player
                         _lastPlayedIceJumpCounter = IceJumpCounter;
                         break;
 
+                    case nameof(AcidStepCounter):
+                        if (AcidStepCounter > _lastPlayedAcidStepCounter)
+                            AcidMapMechanic.Instance?.PlayEntryFeedback();
+                        _lastPlayedAcidStepCounter = AcidStepCounter;
+                        break;
+
                     case nameof(LavaBurnCounter):
                         if (LavaBurnCounter > _lastPlayedLavaBurnCounter)
                             PlayLavaBurnFeedback();
@@ -589,6 +612,25 @@ namespace ColorFun.Player
             velocity.y = Mathf.Max(velocity.y, lavaMechanic.BurnJumpImpulse);
             _ncc.Velocity = velocity;
             LavaBurnCounter++;
+        }
+
+        private void UpdateAcidStepTracking()
+        {
+            if (!Object.HasStateAuthority) return;
+
+            AcidMapMechanic acidMechanic = AcidMapMechanic.Instance;
+            int acidTileIndex = -1;
+            bool onAcid = _ncc.Grounded && acidMechanic != null &&
+                          acidMechanic.TryGetAcidTileIndex(transform.position, out acidTileIndex);
+            if (onAcid && TrackedAcidTileIndex != acidTileIndex)
+                AcidStepCounter++;
+
+            TrackedAcidTileIndex = onAcid ? acidTileIndex : -1;
+        }
+
+        private void ResetAcidTracking()
+        {
+            TrackedAcidTileIndex = -1;
         }
 
         private void ResetLavaExposure()

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: Acid
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: "Laboratorio de \xC1cido"
+  specialMechanic: 2
+  skyColor: {r: 0.08, g: 0.19, b: 0.055, a: 1}
+  fogColor: {r: 0.025, g: 0.075, b: 0.018, a: 1}
+  fogDensity: 0.018
+  skyboxMaterial: {fileID: 2100000, guid: e70b28a52c629bc41a80a9eeadbab8d2, type: 2}
+  directionalLightColor: {r: 0.58, g: 0.92, b: 0.36, a: 1}
+  directionalLightIntensity: 1.35
+  stadiumRingColor: {r: 0.34, g: 1, b: 0.035, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: 8ff0d470fc647984a990b9ab29a1b40c, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: b5b109c1a324a1a4b80d7c476b157807, type: 2}
+  gravityMultiplier: 1
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

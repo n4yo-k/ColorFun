@@ -20,6 +20,7 @@ namespace ColorFun.Networking
         [SerializeField] private Transform[] playerSpawnPoints;
         [SerializeField] private MapManager mapManager;
         [SerializeField] private LavaMapMechanic lavaMapMechanic;
+        [SerializeField] private AcidMapMechanic acidMapMechanic;
 
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
@@ -126,6 +127,8 @@ namespace ColorFun.Networking
             if (mapManager == null) mapManager = FindAnyObjectByType<MapManager>();
             if (lavaMapMechanic == null) lavaMapMechanic = GetComponent<LavaMapMechanic>();
             if (lavaMapMechanic == null) lavaMapMechanic = FindAnyObjectByType<LavaMapMechanic>();
+            if (acidMapMechanic == null) acidMapMechanic = GetComponent<AcidMapMechanic>();
+            if (acidMapMechanic == null) acidMapMechanic = FindAnyObjectByType<AcidMapMechanic>();
 
             if (Object.HasStateAuthority)
             {
@@ -438,6 +441,8 @@ namespace ColorFun.Networking
 
             if (lavaMapMechanic != null)
                 lavaMapMechanic.BeginRound();
+            if (acidMapMechanic != null)
+                acidMapMechanic.BeginRound();
 
             if (powerUpSpawner != null)
             {

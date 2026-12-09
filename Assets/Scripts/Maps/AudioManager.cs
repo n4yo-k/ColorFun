@@ -1,0 +1,159 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ColorFun.Maps
+{
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(AudioSource))]
+    public sealed class AudioManager : MonoBehaviour
+    {
+        private const int SampleRate = 22050;
+        private const float CueDuration = 0.42f;
+
+        [SerializeField] private AudioSource audioSource;
+        [SerializeField, Range(0f, 1f)] private float proceduralVolume = 0.55f;
+
+        private readonly Dictionary<MapMechanicType, AudioClip> _proceduralClips =
+            new Dictionary<MapMechanicType, AudioClip>();
+        private AudioClip _proceduralSizzleClip;
+
+        private void Awake()
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            audioSource.playOnAwake = false;
+            audioSource.spatialBlend = 0f;
+        }
+
+        public void PlayMapCue(MapThemeData theme)
+        {
+            if (theme == null) return;
+            PlayMapCue(theme.specialMechanic, theme.mapStartClip);
+        }
+
+        public void PlayMapCue(MapMechanicType mechanic, AudioClip overrideClip = null)
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el sonido del mapa.", this);
+                return;
+            }
+
+            AudioClip clip = overrideClip != null ? overrideClip : GetProceduralClip(mechanic);
+            if (clip == null)
+            {
+                Debug.LogError($"[AudioManager] No se pudo crear el sonido para {mechanic}.", this);
+                return;
+            }
+
+            audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        public void PlayLavaSizzle(AudioClip overrideClip = null)
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el siseo de lava.", this);
+                return;
+            }
+
+            AudioClip clip = overrideClip != null ? overrideClip : GetProceduralSizzle();
+            audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        private AudioClip GetProceduralSizzle()
+        {
+            if (_proceduralSizzleClip != null) return _proceduralSizzleClip;
+
+            const int sampleRate = 22050;
+            const float duration = 0.48f;
+            int sampleCount = Mathf.CeilToInt(sampleRate * duration);
+            float[] samples = new float[sampleCount];
+            uint noiseState = 1812433253u;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)sampleRate;
+                float normalized = t / duration;
+                float envelope = Mathf.Pow(1f - normalized, 2.2f) * Mathf.Min(1f, normalized * 35f);
+                noiseState = noiseState * 1664525u + 1013904223u;
+                float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                float hiss = noise * 0.72f;
+                float tone = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(180f, 85f, normalized) * t) * 0.28f;
+                samples[i] = Mathf.Clamp((hiss + tone) * envelope, -1f, 1f);
+            }
+
+            _proceduralSizzleClip = AudioClip.Create("Lava_Burn_Sizzle", sampleCount, 1, sampleRate, false);
+            _proceduralSizzleClip.SetData(samples, 0);
+            return _proceduralSizzleClip;
+        }
+
+        private AudioClip GetProceduralClip(MapMechanicType mechanic)
+        {
+            if (_proceduralClips.TryGetValue(mechanic, out AudioClip existing) && existing != null)
+                return existing;
+
+            AudioClip generated = CreateProceduralClip(mechanic);
+            _proceduralClips[mechanic] = generated;
+            return generated;
+        }
+
+        private static AudioClip CreateProceduralClip(MapMechanicType mechanic)
+        {
+            int sampleCount = Mathf.CeilToInt(SampleRate * CueDuration);
+            float[] samples = new float[sampleCount];
+            float baseFrequency = mechanic switch
+            {
+                MapMechanicType.Lava => 115f,
+                MapMechanicType.Ice => 620f,
+                MapMechanicType.Acid => 260f,
+                MapMechanicType.ElectricMesh => 880f,
+                MapMechanicType.Trampoline => 330f,
+                MapMechanicType.AbyssGravity => 90f,
+                MapMechanicType.CyberSweepers => 520f,
+                MapMechanicType.WindStorm => 190f,
+                MapMechanicType.NeonDisco => 740f,
+                MapMechanicType.FloatingIslands => 430f,
+                _ => 440f
+            };
+
+            uint noiseState = (uint)((int)mechanic + 1) * 747796405u + 2891336453u;
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SampleRate;
+                float normalized = t / CueDuration;
+                float envelope = Mathf.Min(1f, normalized * 14f) * Mathf.Pow(1f - normalized, 1.7f);
+                float frequency = baseFrequency * (1f + 0.35f * (1f - normalized));
+                float phase = 2f * Mathf.PI * frequency * t;
+                float tone = Mathf.Sin(phase) * 0.7f + Mathf.Sin(phase * 2.01f) * 0.2f;
+
+                if (mechanic == MapMechanicType.ElectricMesh || mechanic == MapMechanicType.WindStorm)
+                {
+                    noiseState = noiseState * 1664525u + 1013904223u;
+                    float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                    tone = tone * 0.55f + noise * 0.18f;
+                }
+
+                if (mechanic == MapMechanicType.Trampoline || mechanic == MapMechanicType.FloatingIslands)
+                    tone *= 0.5f + 0.5f * Mathf.Sin(normalized * Mathf.PI);
+
+                samples[i] = Mathf.Clamp(tone * envelope, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create($"MapCue_{mechanic}", sampleCount, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (AudioClip clip in _proceduralClips.Values)
+            {
+                if (clip != null) Destroy(clip);
+            }
+            _proceduralClips.Clear();
+            if (_proceduralSizzleClip != null) Destroy(_proceduralSizzleClip);
+        }
+    }
+}

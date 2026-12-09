@@ -27,12 +27,15 @@ namespace ColorFun.Grid
         public bool IsPhysicallyActive { get; private set; } = true;
         public bool IsWarningActive { get; private set; }
         public bool IsSlimeActive { get; private set; }
+        public bool IsLavaOverheatWarningActive { get; private set; }
 
         private TileColorVisual[] _palette;
         private Material _warningMaterial;
         private Material _slimeMaterial;
         private MaterialPropertyBlock _propBlock;
+        private MaterialPropertyBlock _rimPropBlock;
         private MeshRenderer _rimRenderer;
+        private Color _lavaOverheatEmissionColor = new Color(3.5f, 0.12f, 0.015f, 1f);
 
         private Vector3 _restLocalPosition;
         private Quaternion _restLocalRotation;
@@ -292,6 +295,25 @@ namespace ColorFun.Grid
             RefreshVisualMaterial();
         }
 
+        public void SetLavaOverheatWarning(bool warningActive, Color emissionColor)
+        {
+            if (!IsPhysicallyActive) warningActive = false;
+            if (IsLavaOverheatWarningActive == warningActive && !warningActive) return;
+
+            IsLavaOverheatWarningActive = warningActive;
+            if (!warningActive)
+            {
+                if (_rimRenderer != null) _rimRenderer.SetPropertyBlock(null);
+                return;
+            }
+
+            _lavaOverheatEmissionColor = emissionColor;
+            if (_rimPropBlock == null) _rimPropBlock = new MaterialPropertyBlock();
+            _rimRenderer?.GetPropertyBlock(_rimPropBlock);
+            _rimPropBlock.SetColor(EmissionColorId, emissionColor);
+            _rimRenderer?.SetPropertyBlock(_rimPropBlock);
+        }
+
         private void RefreshVisualMaterial()
         {
             if (tileRenderer == null) return;
@@ -363,6 +385,16 @@ namespace ColorFun.Grid
 
         private void Update()
         {
+            if (IsLavaOverheatWarningActive && IsPhysicallyActive && _rimRenderer != null)
+            {
+                float blink = 0.25f + 0.75f * Mathf.Abs(Mathf.Sin(Time.time * 18f + _shakeSeed));
+                if (_rimPropBlock == null) _rimPropBlock = new MaterialPropertyBlock();
+                _rimRenderer.GetPropertyBlock(_rimPropBlock);
+                _rimPropBlock.SetColor(EmissionColorId,
+                    _lavaOverheatEmissionColor * blink);
+                _rimRenderer.SetPropertyBlock(_rimPropBlock);
+            }
+
             if (IsWarningActive && IsPhysicallyActive)
             {
                 float t = Time.time * shakeFrequency + _shakeSeed;
@@ -379,11 +411,13 @@ namespace ColorFun.Grid
             IsPhysicallyActive = false;
             IsWarningActive = false;
             IsSlimeActive = false;
+            IsLavaOverheatWarningActive = false;
 
             if (slimeOverlayVisual != null) slimeOverlayVisual.SetActive(false);
             if (tileCollider != null) tileCollider.enabled = false;
             if (tileRenderer != null) tileRenderer.enabled = false;
             if (_rimRenderer != null) _rimRenderer.enabled = false;
+            if (_rimRenderer != null) _rimRenderer.SetPropertyBlock(null);
         }
 
         public void RestoreImmediate()
@@ -391,6 +425,7 @@ namespace ColorFun.Grid
             IsPhysicallyActive = true;
             IsWarningActive = false;
             IsSlimeActive = false;
+            IsLavaOverheatWarningActive = false;
 
             transform.localPosition = _restLocalPosition;
             transform.localRotation = _restLocalRotation;
@@ -399,6 +434,7 @@ namespace ColorFun.Grid
             if (tileCollider != null) tileCollider.enabled = true;
             if (tileRenderer != null) tileRenderer.enabled = true;
             if (_rimRenderer != null) _rimRenderer.enabled = true;
+            if (_rimRenderer != null) _rimRenderer.SetPropertyBlock(null);
 
             RefreshVisualMaterial();
         }

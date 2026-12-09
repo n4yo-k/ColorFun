@@ -4,6 +4,7 @@ using Fusion;
 using UnityEngine;
 using ColorFun.Core;
 using ColorFun.Grid;
+using ColorFun.Maps;
 using ColorFun.PowerUps;
 
 namespace ColorFun.Networking
@@ -17,6 +18,8 @@ namespace ColorFun.Networking
         [SerializeField] private PowerUpSpawnerNetworked powerUpSpawner;
         [SerializeField] private MeshRenderer hazardPitRenderer;
         [SerializeField] private Transform[] playerSpawnPoints;
+        [SerializeField] private MapManager mapManager;
+        [SerializeField] private LavaMapMechanic lavaMapMechanic;
 
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
@@ -119,6 +122,10 @@ namespace ColorFun.Networking
 
             if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
             if (powerUpSpawner == null) powerUpSpawner = FindAnyObjectByType<PowerUpSpawnerNetworked>();
+            if (mapManager == null) mapManager = GetComponent<MapManager>();
+            if (mapManager == null) mapManager = FindAnyObjectByType<MapManager>();
+            if (lavaMapMechanic == null) lavaMapMechanic = GetComponent<LavaMapMechanic>();
+            if (lavaMapMechanic == null) lavaMapMechanic = FindAnyObjectByType<LavaMapMechanic>();
 
             if (Object.HasStateAuthority)
             {
@@ -393,6 +400,12 @@ namespace ColorFun.Networking
 
         private void StartNewMatchInternal()
         {
+            if (mapManager == null) mapManager = GetComponent<MapManager>();
+            if (mapManager != null)
+                mapManager.SelectRandomMap();
+            else
+                Debug.LogWarning("[GameManagerNetworked] No se encontró MapManager; se inicia sin selección aleatoria de mapa.", this);
+
             RPC_NotifyCleanReset(false);
             CurrentRoundNumber = 1;
             WinnerPlayer = PlayerRef.None;
@@ -422,6 +435,9 @@ namespace ColorFun.Networking
             {
                 tileGrid.GenerateRoundPalette();
             }
+
+            if (lavaMapMechanic != null)
+                lavaMapMechanic.BeginRound();
 
             if (powerUpSpawner != null)
             {
@@ -614,6 +630,9 @@ namespace ColorFun.Networking
 
         private void ApplyBiomeVisuals(BiomeType biome)
         {
+            if (mapManager != null && mapManager.CurrentTheme != null)
+                return;
+
             BiomeConfigSO config = biome == BiomeType.Ice ? iceBiomeConfig : lavaBiomeConfig;
 
             if (config != null)

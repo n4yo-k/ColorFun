@@ -5,6 +5,7 @@ using UnityEngine;
 using ColorFun.Core;
 using ColorFun.Grid;
 using ColorFun.Ghost;
+using ColorFun.Maps;
 using ColorFun.Networking;
 
 namespace ColorFun.Player
@@ -47,6 +48,9 @@ namespace ColorFun.Player
         [Header("Modular Visual & Collider References")]
         [SerializeField] private GameObject liveVisualsRoot;
         [SerializeField] private Collider hitboxCollider;
+        [SerializeField] private Animator characterAnimator;
+
+        private static readonly int SpeedAnimHash = Animator.StringToHash("Speed");
 
         // --- Estado Sincronizado en Red ---
         [Networked] public NetworkBool IsAlive { get; set; } = true;
@@ -58,6 +62,11 @@ namespace ColorFun.Player
         [Networked] public int TackleSwingCounter { get; set; }
         [Networked] public int PowerUpUseCounter { get; set; }
         [Networked] public int PowerUpPickupCounter { get; set; }
+        [Networked] private int OverheatTileIndex { get; set; } = -1;
+        [Networked] private TickTimer OverheatExposureTimer { get; set; }
+        [Networked] private NetworkBool HasBurnedOnOverheatTile { get; set; }
+        [Networked] private int LavaBurnCounter { get; set; }
+        [Networked] private float NetworkedSpeed { get; set; }
 
         // Eventos locales para Audio / VFX / HUD
         public event Action OnTacklePerformed;
@@ -68,20 +77,30 @@ namespace ColorFun.Player
         private NetworkCharacterController _ncc;
         private TileGridNetworked _tileGrid;
         private GameManagerNetworked _gameManager;
+        private MapManager _mapManager;
         private ChangeDetector _changeDetector;
         private GhostNetworkController _activeGhost;
         private readonly List<LagCompensatedHit> _lagHits = new List<LagCompensatedHit>(16);
+        private float _baseGravity;
+        private int _lastPlayedLavaBurnCounter;
 
         private void Awake()
         {
             _ncc = GetComponent<NetworkCharacterController>();
+            _baseGravity = _ncc.gravity;
+            if (characterAnimator == null)
+            {
+                characterAnimator = GetComponentInChildren<Animator>();
+            }
         }
 
         public override void Spawned()
         {
             _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+            _lastPlayedLavaBurnCounter = LavaBurnCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
+            _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
 
             if (Object.HasInputAuthority)
             {
@@ -98,6 +117,7 @@ namespace ColorFun.Player
             if (Object.HasStateAuthority && _gameManager != null)
             {
                 _gameManager.RegisterPlayer(Object.InputAuthority);
+                ResetLavaExposure();
             }
 
             if (Object.HasStateAuthority && _gameManager != null
@@ -124,6 +144,7 @@ namespace ColorFun.Player
         {
             if (_gameManager == null) _gameManager = GameManagerNetworked.Instance;
             if (_tileGrid == null) _tileGrid = FindAnyObjectByType<TileGridNetworked>();
+            if (_mapManager == null) _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
 
             if (!IsAlive) return;
 
@@ -176,14 +197,23 @@ namespace ColorFun.Player
             {
                 _ncc.Move(Vector3.zero);
             }
+
+            UpdateLavaExposure();
+            NetworkedSpeed = new Vector2(_ncc.Velocity.x, _ncc.Velocity.z).magnitude;
         }
 
         private void ApplyBiomeMovementProperties()
         {
             if (_gameManager == null) return;
             _gameManager.GetActiveBiomeMovementTuning(out float accel, out float decel);
+            float gravityMultiplier = 1f;
+            float frictionMultiplier = 1f;
+            if (_mapManager != null)
+                _mapManager.GetGameplayMultipliers(out gravityMultiplier, out frictionMultiplier);
+
             _ncc.acceleration = accel;
-            _ncc.braking = decel;
+            _ncc.braking = decel * frictionMultiplier;
+            _ncc.gravity = _baseGravity * gravityMultiplier;
         }
 
         private void ExecuteMeleeTackle()
@@ -352,6 +382,7 @@ namespace ColorFun.Player
         {
             if (!Object.HasStateAuthority || !IsAlive) return;
 
+            ResetLavaExposure();
             IsAlive = false;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
@@ -401,6 +432,7 @@ namespace ColorFun.Player
             IsInLobby = true;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
+            ResetLavaExposure();
             TackleCooldownTimer = TickTimer.None;
             KnockbackHitstunTimer = TickTimer.None;
             _ncc.Velocity = Vector3.zero;
@@ -422,6 +454,7 @@ namespace ColorFun.Player
                 IsInLobby = returnToLobby;
                 EquippedPowerUp = PowerUpType.None;
                 PowerUpCharges = 0;
+                ResetLavaExposure();
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
 
@@ -444,6 +477,8 @@ namespace ColorFun.Player
 
         public override void Render()
         {
+            UpdateAnimatorSpeed();
+
             if (_changeDetector == null) return;
 
             foreach (var change in _changeDetector.DetectChanges(this))
@@ -470,8 +505,71 @@ namespace ColorFun.Player
                     case nameof(PowerUpPickupCounter):
                         OnPowerUpPickedUp?.Invoke(EquippedPowerUp);
                         break;
+
+                    case nameof(LavaBurnCounter):
+                        if (LavaBurnCounter > _lastPlayedLavaBurnCounter)
+                            PlayLavaBurnFeedback();
+                        _lastPlayedLavaBurnCounter = LavaBurnCounter;
+                        break;
                 }
             }
+        }
+
+        private void UpdateLavaExposure()
+        {
+            if (!Object.HasStateAuthority) return;
+
+            LavaMapMechanic lavaMechanic = LavaMapMechanic.Instance;
+            if (lavaMechanic == null ||
+                !lavaMechanic.TryGetOverheatedTileIndex(transform.position, out int tileIndex))
+            {
+                ResetLavaExposure();
+                return;
+            }
+
+            if (OverheatTileIndex != tileIndex)
+            {
+                OverheatTileIndex = tileIndex;
+                OverheatExposureTimer = TickTimer.CreateFromSeconds(Runner, lavaMechanic.ExposureDuration);
+                HasBurnedOnOverheatTile = false;
+                return;
+            }
+
+            if (HasBurnedOnOverheatTile || !OverheatExposureTimer.Expired(Runner))
+                return;
+
+            HasBurnedOnOverheatTile = true;
+            Vector3 velocity = _ncc.Velocity;
+            velocity.y = Mathf.Max(velocity.y, lavaMechanic.BurnJumpImpulse);
+            _ncc.Velocity = velocity;
+            LavaBurnCounter++;
+        }
+
+        private void ResetLavaExposure()
+        {
+            OverheatTileIndex = -1;
+            OverheatExposureTimer = TickTimer.None;
+            HasBurnedOnOverheatTile = false;
+        }
+
+        private void PlayLavaBurnFeedback()
+        {
+            LavaMapMechanic lavaMechanic = LavaMapMechanic.Instance;
+            if (lavaMechanic == null) return;
+
+            CharacterController characterController = GetComponent<CharacterController>();
+            Vector3 feetPosition = characterController != null
+                ? characterController.bounds.min + Vector3.up * 0.08f
+                : transform.position + Vector3.up * 0.08f;
+            lavaMechanic.PlayBurnFeedback(feetPosition);
+        }
+
+        private void UpdateAnimatorSpeed()
+        {
+            if (characterAnimator == null) return;
+
+            float horizontalSpeed = (IsAlive || IsInLobby) ? NetworkedSpeed : 0f;
+            characterAnimator.SetFloat(SpeedAnimHash, horizontalSpeed);
         }
 
         private void ApplyAliveVisualState(bool alive)

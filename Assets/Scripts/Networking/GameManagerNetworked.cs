@@ -22,6 +22,7 @@ namespace ColorFun.Networking
         [SerializeField] private LavaMapMechanic lavaMapMechanic;
         [SerializeField] private AcidMapMechanic acidMapMechanic;
         [SerializeField] private ElectricMapMechanic electricMapMechanic;
+        [SerializeField] private TrampolineMapMechanic trampolineMapMechanic;
 
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
@@ -132,6 +133,8 @@ namespace ColorFun.Networking
             if (acidMapMechanic == null) acidMapMechanic = FindAnyObjectByType<AcidMapMechanic>();
             if (electricMapMechanic == null) electricMapMechanic = GetComponent<ElectricMapMechanic>();
             if (electricMapMechanic == null) electricMapMechanic = FindAnyObjectByType<ElectricMapMechanic>();
+            if (trampolineMapMechanic == null) trampolineMapMechanic = GetComponent<TrampolineMapMechanic>();
+            if (trampolineMapMechanic == null) trampolineMapMechanic = FindAnyObjectByType<TrampolineMapMechanic>();
 
             if (Object.HasStateAuthority)
             {
@@ -448,6 +451,8 @@ namespace ColorFun.Networking
                 acidMapMechanic.BeginRound();
             if (electricMapMechanic != null)
                 electricMapMechanic.BeginRound();
+            if (trampolineMapMechanic != null)
+                trampolineMapMechanic.BeginRound();
 
             if (powerUpSpawner != null)
             {

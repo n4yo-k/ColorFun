@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: Trampoline
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: "Trampol\xEDn C\xF3smico"
+  specialMechanic: 4
+  skyColor: {r: 0.17, g: 0.035, b: 0.36, a: 1}
+  fogColor: {r: 0.045, g: 0.012, b: 0.12, a: 1}
+  fogDensity: 0.009
+  skyboxMaterial: {fileID: 2100000, guid: 047abb1fb4c283d49848ad772358436d, type: 2}
+  directionalLightColor: {r: 0.73, g: 0.42, b: 1, a: 1}
+  directionalLightIntensity: 1.35
+  stadiumRingColor: {r: 1, g: 0.06, b: 0.78, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: 25b207b4092a68e4f825c9c3542a78ae, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: a3f69687bda90094c9a6f27ebffc4792, type: 2}
+  gravityMultiplier: 0.7
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

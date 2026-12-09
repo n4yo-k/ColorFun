@@ -66,6 +66,8 @@ namespace ColorFun.Player
         [Networked] private int TrackedAcidTileIndex { get; set; } = -1;
         [Networked] private int ElectricShockCounter { get; set; }
         [Networked] private int LastElectricShockCycle { get; set; } = -1;
+        [Networked] private int TrackedTrampolineTileIndex { get; set; } = -1;
+        [Networked] private int TrampolineBounceCounter { get; set; }
         [Networked] private int IceJumpCounter { get; set; }
         [Networked] private int OverheatTileIndex { get; set; } = -1;
         [Networked] private TickTimer OverheatExposureTimer { get; set; }
@@ -91,6 +93,7 @@ namespace ColorFun.Player
         private int _lastPlayedIceJumpCounter;
         private int _lastPlayedAcidStepCounter;
         private int _lastPlayedElectricShockCounter;
+        private int _lastPlayedTrampolineBounceCounter;
         private float _nextIceFrostTime;
 
         private void Awake()
@@ -110,6 +113,7 @@ namespace ColorFun.Player
             _lastPlayedIceJumpCounter = IceJumpCounter;
             _lastPlayedAcidStepCounter = AcidStepCounter;
             _lastPlayedElectricShockCounter = ElectricShockCounter;
+            _lastPlayedTrampolineBounceCounter = TrampolineBounceCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
@@ -227,6 +231,7 @@ namespace ColorFun.Player
             }
 
             UpdateAcidStepTracking();
+            UpdateTrampolineContact();
             UpdateLavaExposure();
             NetworkedSpeed = new Vector2(_ncc.Velocity.x, _ncc.Velocity.z).magnitude;
         }
@@ -239,6 +244,10 @@ namespace ColorFun.Player
             float frictionMultiplier = 1f;
             if (_mapManager != null)
                 _mapManager.GetGameplayMultipliers(out gravityMultiplier, out frictionMultiplier);
+
+            TrampolineMapMechanic trampolineMechanic = TrampolineMapMechanic.Instance;
+            if (trampolineMechanic != null && trampolineMechanic.IsTrampolineMapActive)
+                gravityMultiplier = trampolineMechanic.GravityMultiplier;
 
             IceMapMechanic iceMechanic = IceMapMechanic.Instance;
             if (iceMechanic != null && iceMechanic.IsIceMapActive)
@@ -435,6 +444,7 @@ namespace ColorFun.Player
 
             ResetLavaExposure();
             ResetAcidTracking();
+            ResetTrampolineTracking();
             IsAlive = false;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
@@ -485,6 +495,7 @@ namespace ColorFun.Player
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
             ResetAcidTracking();
+            ResetTrampolineTracking();
             ResetLavaExposure();
             TackleCooldownTimer = TickTimer.None;
             KnockbackHitstunTimer = TickTimer.None;
@@ -508,6 +519,7 @@ namespace ColorFun.Player
                 EquippedPowerUp = PowerUpType.None;
                 PowerUpCharges = 0;
                 ResetAcidTracking();
+                ResetTrampolineTracking();
                 ResetLavaExposure();
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
@@ -580,6 +592,18 @@ namespace ColorFun.Player
                                 transform.position + Vector3.up * 0.9f);
                         }
                         _lastPlayedElectricShockCounter = ElectricShockCounter;
+                        break;
+
+                    case nameof(TrampolineBounceCounter):
+                        if (TrampolineBounceCounter > _lastPlayedTrampolineBounceCounter)
+                        {
+                            CharacterController characterController = GetComponent<CharacterController>();
+                            Vector3 feetPosition = characterController != null
+                                ? characterController.bounds.min + Vector3.up * 0.06f
+                                : transform.position + Vector3.up * 0.06f;
+                            TrampolineMapMechanic.Instance?.PlayBounceFeedback(feetPosition);
+                        }
+                        _lastPlayedTrampolineBounceCounter = TrampolineBounceCounter;
                         break;
 
                     case nameof(LavaBurnCounter):
@@ -656,6 +680,38 @@ namespace ColorFun.Player
         private void ResetAcidTracking()
         {
             TrackedAcidTileIndex = -1;
+        }
+
+        private void UpdateTrampolineContact()
+        {
+            if (!Object.HasStateAuthority || !_ncc.Grounded)
+            {
+                if (Object.HasStateAuthority)
+                    ResetTrampolineTracking();
+                return;
+            }
+
+            TrampolineMapMechanic trampolineMechanic = TrampolineMapMechanic.Instance;
+            if (trampolineMechanic == null ||
+                !trampolineMechanic.TryGetTrampolineTileIndex(transform.position, out int tileIndex))
+            {
+                ResetTrampolineTracking();
+                return;
+            }
+
+            if (TrackedTrampolineTileIndex == tileIndex)
+                return;
+
+            TrackedTrampolineTileIndex = tileIndex;
+            Vector3 velocity = _ncc.Velocity;
+            velocity.y = Mathf.Max(velocity.y, trampolineMechanic.BounceImpulse);
+            _ncc.Velocity = velocity;
+            TrampolineBounceCounter++;
+        }
+
+        private void ResetTrampolineTracking()
+        {
+            TrackedTrampolineTileIndex = -1;
         }
 
         private void ResetLavaExposure()

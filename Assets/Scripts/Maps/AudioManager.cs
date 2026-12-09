@@ -18,6 +18,7 @@ namespace ColorFun.Maps
         private AudioClip _proceduralSizzleClip;
         private AudioClip _proceduralIceJumpClip;
         private AudioClip _proceduralAcidBubbleClip;
+        private AudioClip _proceduralTrampolineBounceClip;
 
         private void Awake()
         {
@@ -87,6 +88,43 @@ namespace ColorFun.Maps
             }
 
             audioSource.PlayOneShot(GetProceduralAcidBubble(), proceduralVolume);
+        }
+
+        public void PlayTrampolineBounce()
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el rebote del trampolín.", this);
+                return;
+            }
+
+            if (_proceduralTrampolineBounceClip == null)
+            {
+                const float duration = 0.3f;
+                int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+                float[] samples = new float[sampleCount];
+                float phase = 0f;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    float t = i / (float)SampleRate;
+                    float normalized = t / duration;
+                    float frequency = Mathf.Lerp(190f, 520f, normalized);
+                    phase += 2f * Mathf.PI * frequency / SampleRate;
+                    float envelope = Mathf.Pow(1f - normalized, 2.4f) *
+                                     Mathf.Min(1f, normalized * 24f);
+                    float tone = Mathf.Sin(phase) * 0.72f +
+                                 Mathf.Sin(phase * 2.03f) * 0.2f +
+                                 Mathf.Sin(phase * 3.97f) * 0.08f;
+                    samples[i] = Mathf.Clamp(tone * envelope, -1f, 1f);
+                }
+
+                _proceduralTrampolineBounceClip = AudioClip.Create(
+                    "Trampoline_Cosmic_Bounce", sampleCount, 1, SampleRate, false);
+                _proceduralTrampolineBounceClip.SetData(samples, 0);
+            }
+
+            audioSource.PlayOneShot(_proceduralTrampolineBounceClip, proceduralVolume);
         }
 
         private AudioClip GetProceduralAcidBubble()
@@ -242,6 +280,7 @@ namespace ColorFun.Maps
             if (_proceduralSizzleClip != null) Destroy(_proceduralSizzleClip);
             if (_proceduralIceJumpClip != null) Destroy(_proceduralIceJumpClip);
             if (_proceduralAcidBubbleClip != null) Destroy(_proceduralAcidBubbleClip);
+            if (_proceduralTrampolineBounceClip != null) Destroy(_proceduralTrampolineBounceClip);
         }
     }
 }

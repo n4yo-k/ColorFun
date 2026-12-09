@@ -64,6 +64,8 @@ namespace ColorFun.Player
         [Networked] public int PowerUpPickupCounter { get; set; }
         [Networked] private int AcidStepCounter { get; set; }
         [Networked] private int TrackedAcidTileIndex { get; set; } = -1;
+        [Networked] private int ElectricShockCounter { get; set; }
+        [Networked] private int LastElectricShockCycle { get; set; } = -1;
         [Networked] private int IceJumpCounter { get; set; }
         [Networked] private int OverheatTileIndex { get; set; } = -1;
         [Networked] private TickTimer OverheatExposureTimer { get; set; }
@@ -88,6 +90,7 @@ namespace ColorFun.Player
         private int _lastPlayedLavaBurnCounter;
         private int _lastPlayedIceJumpCounter;
         private int _lastPlayedAcidStepCounter;
+        private int _lastPlayedElectricShockCounter;
         private float _nextIceFrostTime;
 
         private void Awake()
@@ -106,6 +109,7 @@ namespace ColorFun.Player
             _lastPlayedLavaBurnCounter = LavaBurnCounter;
             _lastPlayedIceJumpCounter = IceJumpCounter;
             _lastPlayedAcidStepCounter = AcidStepCounter;
+            _lastPlayedElectricShockCounter = ElectricShockCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
@@ -404,6 +408,18 @@ namespace ColorFun.Player
             KnockbackHitstunTimer = TickTimer.CreateFromSeconds(Runner, hitstunSeconds);
         }
 
+        public void ApplyElectricShock(int cycle, float stunSeconds)
+        {
+            if (!Object.HasStateAuthority || !IsAlive || LastElectricShockCycle == cycle)
+                return;
+
+            LastElectricShockCycle = cycle;
+            float remainingStun = KnockbackHitstunTimer.RemainingTime(Runner) ?? 0f;
+            if (remainingStun < stunSeconds)
+                KnockbackHitstunTimer = TickTimer.CreateFromSeconds(Runner, stunSeconds);
+            ElectricShockCounter++;
+        }
+
         public void AssignPowerUp(PowerUpType type, int charges)
         {
             if (!Object.HasStateAuthority || !IsAlive) return;
@@ -555,6 +571,15 @@ namespace ColorFun.Player
                         if (AcidStepCounter > _lastPlayedAcidStepCounter)
                             AcidMapMechanic.Instance?.PlayEntryFeedback();
                         _lastPlayedAcidStepCounter = AcidStepCounter;
+                        break;
+
+                    case nameof(ElectricShockCounter):
+                        if (ElectricShockCounter > _lastPlayedElectricShockCounter)
+                        {
+                            ElectricMapMechanic.Instance?.PlayShockFeedback(
+                                transform.position + Vector3.up * 0.9f);
+                        }
+                        _lastPlayedElectricShockCounter = ElectricShockCounter;
                         break;
 
                     case nameof(LavaBurnCounter):

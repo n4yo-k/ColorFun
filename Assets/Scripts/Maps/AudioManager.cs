@@ -16,6 +16,7 @@ namespace ColorFun.Maps
         private readonly Dictionary<MapMechanicType, AudioClip> _proceduralClips =
             new Dictionary<MapMechanicType, AudioClip>();
         private AudioClip _proceduralSizzleClip;
+        private AudioClip _proceduralIceJumpClip;
 
         private void Awake()
         {
@@ -60,6 +61,48 @@ namespace ColorFun.Maps
 
             AudioClip clip = overrideClip != null ? overrideClip : GetProceduralSizzle();
             audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        public void PlayIceJump(AudioClip overrideClip = null)
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el salto de hielo.", this);
+                return;
+            }
+
+            AudioClip clip = overrideClip != null ? overrideClip : GetProceduralIceJump();
+            audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        private AudioClip GetProceduralIceJump()
+        {
+            if (_proceduralIceJumpClip != null) return _proceduralIceJumpClip;
+
+            const int sampleRate = 22050;
+            const float duration = 0.32f;
+            int sampleCount = Mathf.CeilToInt(sampleRate * duration);
+            float[] samples = new float[sampleCount];
+            float phaseA = 0f;
+            float phaseB = 0f;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)sampleRate;
+                float normalized = t / duration;
+                float envelope = Mathf.Pow(1f - normalized, 3f) * Mathf.Min(1f, normalized * 45f);
+                float frequencyA = Mathf.Lerp(1550f, 930f, normalized);
+                float frequencyB = Mathf.Lerp(2280f, 1510f, normalized);
+                phaseA += 2f * Mathf.PI * frequencyA / sampleRate;
+                phaseB += 2f * Mathf.PI * frequencyB / sampleRate;
+                float chime = Mathf.Sin(phaseA) * 0.58f + Mathf.Sin(phaseB) * 0.28f;
+                samples[i] = Mathf.Clamp(chime * envelope, -1f, 1f);
+            }
+
+            _proceduralIceJumpClip = AudioClip.Create("Ice_Jump_Chime", sampleCount, 1, sampleRate, false);
+            _proceduralIceJumpClip.SetData(samples, 0);
+            return _proceduralIceJumpClip;
         }
 
         private AudioClip GetProceduralSizzle()
@@ -154,6 +197,7 @@ namespace ColorFun.Maps
             }
             _proceduralClips.Clear();
             if (_proceduralSizzleClip != null) Destroy(_proceduralSizzleClip);
+            if (_proceduralIceJumpClip != null) Destroy(_proceduralIceJumpClip);
         }
     }
 }

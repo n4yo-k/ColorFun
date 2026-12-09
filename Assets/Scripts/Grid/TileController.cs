@@ -28,6 +28,7 @@ namespace ColorFun.Grid
         public bool IsWarningActive { get; private set; }
         public bool IsSlimeActive { get; private set; }
         public bool IsLavaOverheatWarningActive { get; private set; }
+        public bool IsIceSurfaceActive { get; private set; }
 
         private TileColorVisual[] _palette;
         private Material _warningMaterial;
@@ -49,6 +50,7 @@ namespace ColorFun.Grid
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int LegacyColorId = Shader.PropertyToID("_Color");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
 
         private void Awake()
         {
@@ -295,6 +297,18 @@ namespace ColorFun.Grid
             RefreshVisualMaterial();
         }
 
+        public void SetIceSurface(bool iceSurfaceActive)
+        {
+            if (IsIceSurfaceActive == iceSurfaceActive)
+            {
+                ApplyIceSmoothness();
+                return;
+            }
+
+            IsIceSurfaceActive = iceSurfaceActive;
+            ApplyIceSmoothness();
+        }
+
         public void SetLavaOverheatWarning(bool warningActive, Color emissionColor)
         {
             if (!IsPhysicallyActive) warningActive = false;
@@ -329,6 +343,7 @@ namespace ColorFun.Grid
                 {
                     ApplyPropertyBlockColor(CurrentColor.ToColor(), warningEmissionColor);
                 }
+                ApplyIceSmoothness();
                 return;
             }
 
@@ -343,6 +358,7 @@ namespace ColorFun.Grid
                 {
                     ApplyPropertyBlockColor(slimeFallbackColor, slimeFallbackColor * 0.65f);
                 }
+                ApplyIceSmoothness();
                 return;
             }
 
@@ -371,6 +387,24 @@ namespace ColorFun.Grid
             {
                 ApplyPropertyBlockColor(targetColor, targetColor * 0.14f);
             }
+            ApplyIceSmoothness();
+        }
+
+        private void ApplyIceSmoothness()
+        {
+            if (tileRenderer == null || tileRenderer.sharedMaterial == null ||
+                !tileRenderer.sharedMaterial.HasProperty(SmoothnessId))
+            {
+                return;
+            }
+
+            if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
+            tileRenderer.GetPropertyBlock(_propBlock);
+            float smoothness = IsIceSurfaceActive
+                ? 0.92f
+                : tileRenderer.sharedMaterial.GetFloat(SmoothnessId);
+            _propBlock.SetFloat(SmoothnessId, smoothness);
+            tileRenderer.SetPropertyBlock(_propBlock);
         }
 
         private void ApplyPropertyBlockColor(Color baseColor, Color emissionColor)

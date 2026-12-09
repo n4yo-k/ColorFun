@@ -62,6 +62,7 @@ namespace ColorFun.Player
         [Networked] public int TackleSwingCounter { get; set; }
         [Networked] public int PowerUpUseCounter { get; set; }
         [Networked] public int PowerUpPickupCounter { get; set; }
+        [Networked] private int IceJumpCounter { get; set; }
         [Networked] private int OverheatTileIndex { get; set; } = -1;
         [Networked] private TickTimer OverheatExposureTimer { get; set; }
         [Networked] private NetworkBool HasBurnedOnOverheatTile { get; set; }
@@ -83,6 +84,8 @@ namespace ColorFun.Player
         private readonly List<LagCompensatedHit> _lagHits = new List<LagCompensatedHit>(16);
         private float _baseGravity;
         private int _lastPlayedLavaBurnCounter;
+        private int _lastPlayedIceJumpCounter;
+        private float _nextIceFrostTime;
 
         private void Awake()
         {
@@ -98,6 +101,7 @@ namespace ColorFun.Player
         {
             _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
             _lastPlayedLavaBurnCounter = LavaBurnCounter;
+            _lastPlayedIceJumpCounter = IceJumpCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
@@ -175,7 +179,14 @@ namespace ColorFun.Player
 
                 if (input.IsJumpHeld && !inHitstun)
                 {
+                    bool wasGrounded = _ncc.Grounded;
                     _ncc.Jump();
+                    if (Object.HasStateAuthority && wasGrounded &&
+                        IceMapMechanic.Instance != null &&
+                        IceMapMechanic.Instance.IsIceMapActive)
+                    {
+                        IceJumpCounter++;
+                    }
                 }
 
                 _ncc.Move(moveDir);
@@ -211,8 +222,18 @@ namespace ColorFun.Player
             if (_mapManager != null)
                 _mapManager.GetGameplayMultipliers(out gravityMultiplier, out frictionMultiplier);
 
-            _ncc.acceleration = accel;
-            _ncc.braking = decel * frictionMultiplier;
+            IceMapMechanic iceMechanic = IceMapMechanic.Instance;
+            if (iceMechanic != null && iceMechanic.IsIceMapActive)
+            {
+                iceMechanic.GetMovementMultipliers(out float accelerationMultiplier, out float decelerationMultiplier);
+                _ncc.acceleration = accel * accelerationMultiplier;
+                _ncc.braking = decel * decelerationMultiplier;
+            }
+            else
+            {
+                _ncc.acceleration = accel;
+                _ncc.braking = decel * frictionMultiplier;
+            }
             _ncc.gravity = _baseGravity * gravityMultiplier;
         }
 
@@ -478,6 +499,7 @@ namespace ColorFun.Player
         public override void Render()
         {
             UpdateAnimatorSpeed();
+            UpdateIceRunningVisuals();
 
             if (_changeDetector == null) return;
 
@@ -506,6 +528,12 @@ namespace ColorFun.Player
                         OnPowerUpPickedUp?.Invoke(EquippedPowerUp);
                         break;
 
+                    case nameof(IceJumpCounter):
+                        if (IceJumpCounter > _lastPlayedIceJumpCounter)
+                            IceMapMechanic.Instance?.PlayJumpFeedback();
+                        _lastPlayedIceJumpCounter = IceJumpCounter;
+                        break;
+
                     case nameof(LavaBurnCounter):
                         if (LavaBurnCounter > _lastPlayedLavaBurnCounter)
                             PlayLavaBurnFeedback();
@@ -513,6 +541,24 @@ namespace ColorFun.Player
                         break;
                 }
             }
+        }
+
+        private void UpdateIceRunningVisuals()
+        {
+            IceMapMechanic iceMechanic = IceMapMechanic.Instance;
+            if (!IsAlive || IsInLobby || iceMechanic == null ||
+                !iceMechanic.IsIceMapActive || NetworkedSpeed < 2.4f ||
+                Time.time < _nextIceFrostTime)
+            {
+                return;
+            }
+
+            _nextIceFrostTime = Time.time + 0.28f;
+            CharacterController characterController = GetComponent<CharacterController>();
+            Vector3 feetPosition = characterController != null
+                ? characterController.bounds.min + Vector3.up * 0.04f
+                : transform.position + Vector3.up * 0.04f;
+            iceMechanic.PlayRunningFrost(feetPosition);
         }
 
         private void UpdateLavaExposure()

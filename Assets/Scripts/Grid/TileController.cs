@@ -1,4 +1,4 @@
-using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using ColorFun.Core;
 
@@ -22,11 +22,6 @@ namespace ColorFun.Grid
         [SerializeField] private Color warningEmissionColor = new Color(1.0f, 0.25f, 0.05f) * 2.2f;
         [SerializeField] private Color slimeFallbackColor = new Color(0.20f, 0.90f, 0.25f);
 
-        [Header("Collapse Animation Tuning")]
-        [SerializeField] private float fallDuration = 0.45f;
-        [SerializeField] private float fallDepth = 6.5f;
-        [SerializeField] private float fallTiltDegrees = 22f;
-
         public int TileIndex { get; private set; }
         public TileColorType CurrentColor { get; private set; }
         public bool IsPhysicallyActive { get; private set; } = true;
@@ -37,11 +32,16 @@ namespace ColorFun.Grid
         private Material _warningMaterial;
         private Material _slimeMaterial;
         private MaterialPropertyBlock _propBlock;
+        private MeshRenderer _rimRenderer;
 
         private Vector3 _restLocalPosition;
         private Quaternion _restLocalRotation;
         private float _shakeSeed;
-        private Coroutine _collapseCoroutine;
+
+        private static Mesh _hexBodyMesh;
+        private static Mesh _hexRimMesh;
+        private static Material _hexBodyMaterial;
+        private static Material _hexRimMaterial;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int LegacyColorId = Shader.PropertyToID("_Color");
@@ -56,7 +56,195 @@ namespace ColorFun.Grid
             _restLocalPosition = transform.localPosition;
             _restLocalRotation = transform.localRotation;
 
+            CreateHexVisual();
             if (slimeOverlayVisual != null) slimeOverlayVisual.SetActive(false);
+        }
+
+        private void CreateHexVisual()
+        {
+            Material tileMaterial = tileRenderer != null ? tileRenderer.sharedMaterial : null;
+            MeshRenderer[] originalRenderers = GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < originalRenderers.Length; i++)
+            {
+                originalRenderers[i].enabled = false;
+            }
+
+            if (_hexBodyMesh == null) _hexBodyMesh = CreateBeveledHexMesh();
+            if (_hexRimMesh == null) _hexRimMesh = CreateHexRimMesh();
+            if (_hexBodyMaterial == null) _hexBodyMaterial = CreateBodyMaterial(tileMaterial);
+            if (_hexRimMaterial == null) _hexRimMaterial = CreateRimMaterial();
+
+            GameObject visual = new GameObject("HexTileVisual");
+            visual.transform.SetParent(transform, false);
+            Vector3 scale = transform.lossyScale;
+            visual.transform.localScale = new Vector3(
+                1f / Mathf.Max(Mathf.Abs(scale.x), 0.0001f),
+                1f / Mathf.Max(Mathf.Abs(scale.y), 0.0001f),
+                1f / Mathf.Max(Mathf.Abs(scale.z), 0.0001f));
+
+            MeshFilter bodyFilter = visual.AddComponent<MeshFilter>();
+            bodyFilter.sharedMesh = _hexBodyMesh;
+            tileRenderer = visual.AddComponent<MeshRenderer>();
+            tileRenderer.sharedMaterial = _hexBodyMaterial;
+
+            MeshCollider hexCollider = visual.AddComponent<MeshCollider>();
+            hexCollider.sharedMesh = _hexBodyMesh;
+            if (tileCollider != null)
+            {
+                tileCollider.enabled = false;
+                Destroy(tileCollider);
+            }
+            tileCollider = hexCollider;
+
+            GameObject rim = new GameObject("Emissive_Rim");
+            rim.transform.SetParent(visual.transform, false);
+            MeshFilter rimFilter = rim.AddComponent<MeshFilter>();
+            rimFilter.sharedMesh = _hexRimMesh;
+            _rimRenderer = rim.AddComponent<MeshRenderer>();
+            _rimRenderer.sharedMaterial = _hexRimMaterial;
+        }
+
+        private static Material CreateBodyMaterial(Material source)
+        {
+            Material material = source != null ? new Material(source) : null;
+            if (material == null)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+                if (shader == null)
+                {
+                    Debug.LogError("[TileController] No se encontró Universal Render Pipeline/Lit para las baldosas.");
+                    return null;
+                }
+
+                material = new Material(shader);
+            }
+
+            material.name = "Runtime Glossy Hex Tile";
+            material.enableInstancing = true;
+            material.SetFloat("_Smoothness", 0.82f);
+            material.EnableKeyword("_EMISSION");
+            return material;
+        }
+
+        private static Mesh CreateBeveledHexMesh()
+        {
+            const float radius = 2.1f;
+            float[] ringRadii = { radius * 0.91f, radius, radius * 0.95f, radius * 0.89f };
+            float[] ringHeights = { 0f, 0.055f, 0.245f, 0.3f };
+            List<Vector3> vertices = new List<Vector3>(26);
+            List<int> triangles = new List<int>(72);
+
+            for (int ring = 0; ring < ringRadii.Length; ring++)
+            {
+                for (int corner = 0; corner < 6; corner++)
+                {
+                    float angle = corner * Mathf.PI / 3f;
+                    vertices.Add(new Vector3(
+                        Mathf.Sin(angle) * ringRadii[ring],
+                        ringHeights[ring],
+                        Mathf.Cos(angle) * ringRadii[ring]));
+                }
+            }
+
+            for (int ring = 0; ring < ringRadii.Length - 1; ring++)
+            {
+                int lower = ring * 6;
+                int upper = (ring + 1) * 6;
+                for (int corner = 0; corner < 6; corner++)
+                {
+                    int next = (corner + 1) % 6;
+                    triangles.Add(lower + corner);
+                    triangles.Add(lower + next);
+                    triangles.Add(upper + next);
+                    triangles.Add(lower + corner);
+                    triangles.Add(upper + next);
+                    triangles.Add(upper + corner);
+                }
+            }
+
+            int bottomCenter = vertices.Count;
+            vertices.Add(new Vector3(0f, 0f, 0f));
+            int topCenter = vertices.Count;
+            vertices.Add(new Vector3(0f, ringHeights[ringHeights.Length - 1], 0f));
+            int topRing = (ringRadii.Length - 1) * 6;
+            for (int corner = 0; corner < 6; corner++)
+            {
+                int next = (corner + 1) % 6;
+                triangles.Add(bottomCenter);
+                triangles.Add(next);
+                triangles.Add(corner);
+                triangles.Add(topCenter);
+                triangles.Add(topRing + corner);
+                triangles.Add(topRing + next);
+            }
+
+            Mesh mesh = new Mesh { name = "Beveled Hex Tile" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh CreateHexRimMesh()
+        {
+            const float outerRadius = 2.02f;
+            const float innerRadius = 1.91f;
+            const float height = 0.305f;
+            Vector3[] vertices = new Vector3[12];
+            int[] triangles = new int[36];
+
+            for (int corner = 0; corner < 6; corner++)
+            {
+                float angle = corner * Mathf.PI / 3f;
+                float sin = Mathf.Sin(angle);
+                float cos = Mathf.Cos(angle);
+                vertices[corner * 2] = new Vector3(sin * outerRadius, height, cos * outerRadius);
+                vertices[corner * 2 + 1] = new Vector3(sin * innerRadius, height, cos * innerRadius);
+            }
+
+            for (int corner = 0; corner < 6; corner++)
+            {
+                int next = (corner + 1) % 6;
+                int outerA = corner * 2;
+                int innerA = outerA + 1;
+                int outerB = next * 2;
+                int innerB = outerB + 1;
+                int triangle = corner * 6;
+                triangles[triangle] = outerA;
+                triangles[triangle + 1] = outerB;
+                triangles[triangle + 2] = innerB;
+                triangles[triangle + 3] = outerA;
+                triangles[triangle + 4] = innerB;
+                triangles[triangle + 5] = innerA;
+            }
+
+            Mesh mesh = new Mesh { name = "Hex Tile Emissive Rim" };
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+
+        private static Material CreateRimMaterial()
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                Debug.LogError("[TileController] No se encontró Universal Render Pipeline/Lit para el borde hexagonal.");
+                return null;
+            }
+
+            Material material = new Material(shader)
+            {
+                name = "Runtime Hex Tile Rim",
+                enableInstancing = true
+            };
+            material.SetColor("_BaseColor", new Color(0.7f, 0.9f, 1f));
+            material.SetColor("_EmissionColor", new Color(0.65f, 0.85f, 1.5f));
+            material.SetFloat("_Smoothness", 0.82f);
+            material.EnableKeyword("_EMISSION");
+            return material;
         }
 
         public void Configure(int index, TileColorVisual[] palette, Material warningMaterial, Material slimeMaterial)
@@ -194,53 +382,12 @@ namespace ColorFun.Grid
 
             if (slimeOverlayVisual != null) slimeOverlayVisual.SetActive(false);
             if (tileCollider != null) tileCollider.enabled = false;
-
-            if (_collapseCoroutine != null) StopCoroutine(_collapseCoroutine);
-            if (gameObject.activeInHierarchy)
-            {
-                _collapseCoroutine = StartCoroutine(CollapseFallRoutine());
-            }
-            else if (tileRenderer != null)
-            {
-                tileRenderer.enabled = false;
-            }
-        }
-
-        private IEnumerator CollapseFallRoutine()
-        {
-            Vector3 startPos = _restLocalPosition;
-            Vector3 endPos = startPos - Vector3.up * fallDepth;
-            Quaternion startRot = _restLocalRotation;
-            Quaternion endRot = startRot * Quaternion.Euler(
-                ((TileIndex % 2 == 0) ? 1f : -1f) * fallTiltDegrees,
-                0f,
-                ((TileIndex % 3 == 0) ? 1f : -1f) * fallTiltDegrees * 0.7f
-            );
-
-            float elapsed = 0f;
-            while (elapsed < fallDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(elapsed / fallDuration);
-                float eased = t * t;
-
-                transform.localPosition = Vector3.LerpUnclamped(startPos, endPos, eased);
-                transform.localRotation = Quaternion.SlerpUnclamped(startRot, endRot, eased);
-                yield return null;
-            }
-
             if (tileRenderer != null) tileRenderer.enabled = false;
-            _collapseCoroutine = null;
+            if (_rimRenderer != null) _rimRenderer.enabled = false;
         }
 
         public void RestoreImmediate()
         {
-            if (_collapseCoroutine != null)
-            {
-                StopCoroutine(_collapseCoroutine);
-                _collapseCoroutine = null;
-            }
-
             IsPhysicallyActive = true;
             IsWarningActive = false;
             IsSlimeActive = false;
@@ -251,6 +398,7 @@ namespace ColorFun.Grid
             if (slimeOverlayVisual != null) slimeOverlayVisual.SetActive(false);
             if (tileCollider != null) tileCollider.enabled = true;
             if (tileRenderer != null) tileRenderer.enabled = true;
+            if (_rimRenderer != null) _rimRenderer.enabled = true;
 
             RefreshVisualMaterial();
         }

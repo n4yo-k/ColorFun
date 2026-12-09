@@ -40,6 +40,10 @@ namespace ColorFun.UI
         [SerializeField] private Image timerBarFillImage;
         [SerializeField] private Text livingPlayersText;
 
+        [Header("Eliminated Lobby Panel")]
+        [SerializeField] private GameObject eliminatedPanelRoot;
+        [SerializeField] private Text eliminatedPanelText;
+
         [Header("Timer Pulse Tuning (Últimos 1.5s)")]
         [SerializeField] private float urgentPulseThreshold = 1.5f;
         [SerializeField] private float urgentPulseSpeed = 12f;
@@ -102,6 +106,7 @@ namespace ColorFun.UI
             if (lobbyPanelRoot != null) lobbyPanelRoot.SetActive(true);
             if (gameplayHudRoot != null) gameplayHudRoot.SetActive(false);
             if (podiumPanelRoot != null) podiumPanelRoot.SetActive(false);
+            if (eliminatedPanelRoot != null) eliminatedPanelRoot.SetActive(false);
 
             if (trollingMistCanvasGroup != null)
             {
@@ -114,6 +119,8 @@ namespace ColorFun.UI
         {
             BindSceneReferences();
             BindButtons();
+            ConfigureRoundHudLayout();
+            EnsureEliminatedPanel();
             RefreshPanelVisibility();
         }
 
@@ -189,6 +196,7 @@ namespace ColorFun.UI
             }
 
             ResolveLocalActors();
+            UpdateEliminatedPanel();
             UpdateMatchHud();
         }
 
@@ -263,7 +271,11 @@ namespace ColorFun.UI
             float normalized = gameManager.GetRemainingStateNormalized();
 
             if (timerText != null)
-                timerText.text = $"{remaining:0.0}s";
+            {
+                timerText.text = state == MatchState.Scramble
+                    ? Mathf.CeilToInt(remaining).ToString()
+                    : state == MatchState.Collapse ? "0" : "";
+            }
 
             if (timerBar != null)
             {
@@ -398,13 +410,141 @@ namespace ColorFun.UI
             if (safeColorText != null)
             {
                 safeColorText.text = visual.displayName;
-                safeColorText.color = visual.uiColor;
+                safeColorText.color = Color.white;
             }
 
             if (safeColorIcon != null)
             {
                 safeColorIcon.color = visual.uiColor;
             }
+        }
+
+        private void ConfigureRoundHudLayout()
+        {
+            if (safeColorIcon != null)
+            {
+                SetTopCenterRect(safeColorIcon.rectTransform, new Vector2(-128f, -20f),
+                    new Vector2(52f, 52f));
+            }
+
+            if (safeColorText != null)
+            {
+                SetTopCenterRect(safeColorText.rectTransform, new Vector2(45f, -18f),
+                    new Vector2(230f, 52f));
+                safeColorText.fontSize = 28;
+                safeColorText.fontStyle = FontStyle.Bold;
+                safeColorText.alignment = TextAnchor.MiddleLeft;
+                safeColorText.color = Color.white;
+            }
+
+            if (timerText != null)
+            {
+                SetTopCenterRect(timerText.rectTransform, new Vector2(0f, -82f),
+                    new Vector2(160f, 94f));
+                timerText.fontSize = 78;
+                timerText.fontStyle = FontStyle.Bold;
+                timerText.alignment = TextAnchor.MiddleCenter;
+                timerText.color = Color.white;
+            }
+
+            if (timerBar != null)
+            {
+                SetTopCenterRect(timerBar.GetComponent<RectTransform>(), new Vector2(0f, -180f),
+                    new Vector2(300f, 12f));
+            }
+
+            if (stateBannerText != null)
+            {
+                SetTopCenterRect(stateBannerText.rectTransform, new Vector2(0f, -205f),
+                    new Vector2(520f, 46f));
+                stateBannerText.fontSize = 24;
+                stateBannerText.fontStyle = FontStyle.Bold;
+                stateBannerText.alignment = TextAnchor.MiddleCenter;
+            }
+        }
+
+        private static void SetTopCenterRect(RectTransform rect, Vector2 anchoredPosition, Vector2 size)
+        {
+            if (rect == null) return;
+            rect.anchorMin = new Vector2(0.5f, 1f);
+            rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = anchoredPosition;
+            rect.sizeDelta = size;
+        }
+
+        private void EnsureEliminatedPanel()
+        {
+            if (eliminatedPanelRoot == null)
+            {
+                Canvas canvas = GetComponentInParent<Canvas>();
+                if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+                if (canvas == null)
+                {
+                    Debug.LogError("[GameHUD] No Canvas activo para el panel de eliminación.", this);
+                    return;
+                }
+
+                Transform existingPanel = canvas.transform.Find("EliminatedWaitingPanel");
+                if (existingPanel != null)
+                {
+                    eliminatedPanelRoot = existingPanel.gameObject;
+                }
+                else
+                {
+                    eliminatedPanelRoot = new GameObject("EliminatedWaitingPanel",
+                        typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+                    eliminatedPanelRoot.transform.SetParent(canvas.transform, false);
+                }
+            }
+
+            RawImage panelImage = eliminatedPanelRoot.GetComponent<RawImage>();
+            if (panelImage == null) panelImage = eliminatedPanelRoot.AddComponent<RawImage>();
+            panelImage.color = new Color(0.035f, 0.045f, 0.13f, 0.94f);
+            panelImage.raycastTarget = false;
+
+            RectTransform panelRect = eliminatedPanelRoot.GetComponent<RectTransform>();
+            panelRect.anchorMin = panelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRect.pivot = new Vector2(0.5f, 0.5f);
+            panelRect.anchoredPosition = Vector2.zero;
+            panelRect.sizeDelta = new Vector2(460f, 160f);
+
+            if (eliminatedPanelText == null)
+            {
+                eliminatedPanelText = eliminatedPanelRoot.GetComponentInChildren<Text>(true);
+                if (eliminatedPanelText == null)
+                {
+                    GameObject textObject = new GameObject("Message",
+                        typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+                    textObject.transform.SetParent(eliminatedPanelRoot.transform, false);
+                    eliminatedPanelText = textObject.GetComponent<Text>();
+                }
+            }
+
+            eliminatedPanelText.text = "ELIMINADO\nESPERANDO SIGUIENTE RONDA";
+            eliminatedPanelText.font = safeColorText != null && safeColorText.font != null
+                ? safeColorText.font
+                : Resources.GetBuiltinResource<Font>("Arial.ttf");
+            eliminatedPanelText.fontSize = 28;
+            eliminatedPanelText.fontStyle = FontStyle.Bold;
+            eliminatedPanelText.alignment = TextAnchor.MiddleCenter;
+            eliminatedPanelText.color = Color.white;
+            eliminatedPanelText.raycastTarget = false;
+
+            RectTransform textRect = eliminatedPanelText.rectTransform;
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(18f, 12f);
+            textRect.offsetMax = new Vector2(-18f, -12f);
+            eliminatedPanelRoot.SetActive(false);
+        }
+
+        private void UpdateEliminatedPanel()
+        {
+            if (eliminatedPanelRoot == null) return;
+            bool show = _localPlayer != null && !_localPlayer.IsAlive && _localPlayer.IsInLobby;
+            if (eliminatedPanelRoot.activeSelf != show)
+                eliminatedPanelRoot.SetActive(show);
         }
 
         private void HandleCollapseWarning() => PlaySfx(collapseWarningSfx);

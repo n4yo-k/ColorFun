@@ -3853,7 +3853,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 60
+  field of view: 63
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -3879,8 +3879,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.32556814, y: 0, z: 0, w: 0.94551855}
-  m_LocalPosition: {x: 0, y: 27, z: -31}
+  m_LocalRotation: {x: 0.25038, y: 0, z: 0, w: 0.968148}
+  m_LocalPosition: {x: 0, y: 11.2, z: -18}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3943,7 +3943,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Player.CameraFollowTarget
   target: {fileID: 1201199878}
-  offset: {x: 0, y: 28, z: -30}
+  offset: {x: 0, y: 10, z: -18}
+  cameraPitch: 29
   smoothSpeed: 6
 --- !u!21 &335787325
 Material:
@@ -11730,10 +11731,10 @@ MonoBehaviour:
   iceAcceleration: 22
   iceDeceleration: 3.2
   telegraphingDuration: 1.5
-  scrambleDuration: 4.5
-  preCollapseWarningDuration: 0.8
-  collapseFallDuration: 1.2
-  postCollapseRecoveryDuration: 1
+  scrambleDuration: 5
+  preCollapseWarningDuration: 0
+  collapseFallDuration: 3
+  postCollapseRecoveryDuration: 0
   minPlayersToStart: 2
   allowSoloStartForTesting: 1
   autoStartWhenAllReady: 1
@@ -22093,7 +22094,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2125082493}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1

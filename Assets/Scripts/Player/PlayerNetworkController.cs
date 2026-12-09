@@ -50,6 +50,7 @@ namespace ColorFun.Player
 
         // --- Estado Sincronizado en Red ---
         [Networked] public NetworkBool IsAlive { get; set; } = true;
+        [Networked] public NetworkBool IsInLobby { get; set; }
         [Networked] public PowerUpType EquippedPowerUp { get; set; } = PowerUpType.None;
         [Networked] public int PowerUpCharges { get; set; }
         [Networked] public TickTimer TackleCooldownTimer { get; set; }
@@ -85,6 +86,13 @@ namespace ColorFun.Player
             if (Object.HasInputAuthority)
             {
                 Runner.SetPlayerObject(Object.InputAuthority, Object);
+                CameraFollowTarget cameraFollow = FindAnyObjectByType<CameraFollowTarget>();
+                if (cameraFollow != null) cameraFollow.SetTarget(transform);
+            }
+
+            if (_gameManager != null)
+            {
+                _gameManager.OnCleanMatchResetRequested += HandleCleanMatchReset;
             }
 
             if (Object.HasStateAuthority && _gameManager != null)
@@ -92,9 +100,11 @@ namespace ColorFun.Player
                 _gameManager.RegisterPlayer(Object.InputAuthority);
             }
 
-            if (_gameManager != null)
+            if (Object.HasStateAuthority && _gameManager != null
+                && _gameManager.CurrentState == MatchState.WaitingForPlayers)
             {
-                _gameManager.OnCleanMatchResetRequested += HandleCleanMatchReset;
+                LobbyAndRespawnManager lobbyManager = FindAnyObjectByType<LobbyAndRespawnManager>();
+                if (lobbyManager != null) lobbyManager.PlacePlayerInLobby(this, false);
             }
 
             ApplyAliveVisualState(IsAlive);
@@ -346,14 +356,23 @@ namespace ColorFun.Player
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
 
-            ApplyAliveVisualState(false);
-
             if (_gameManager != null)
             {
                 _gameManager.ReportPlayerEliminated(Object.InputAuthority);
             }
 
             SpawnGhostForEliminatedPlayer();
+
+            LobbyAndRespawnManager lobbyManager = FindAnyObjectByType<LobbyAndRespawnManager>();
+            if (lobbyManager != null)
+            {
+                lobbyManager.PlacePlayerInLobby(this, true);
+            }
+            else
+            {
+                IsInLobby = false;
+                ApplyAliveVisualState(false);
+            }
         }
 
         private void SpawnGhostForEliminatedPlayer()
@@ -374,7 +393,22 @@ namespace ColorFun.Player
             }
         }
 
-        private void HandleCleanMatchReset()
+        public void TeleportToLobby(Vector3 position, bool eliminated)
+        {
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+
+            IsAlive = !eliminated;
+            IsInLobby = true;
+            EquippedPowerUp = PowerUpType.None;
+            PowerUpCharges = 0;
+            TackleCooldownTimer = TickTimer.None;
+            KnockbackHitstunTimer = TickTimer.None;
+            _ncc.Velocity = Vector3.zero;
+            _ncc.Teleport(position, Quaternion.identity);
+            ApplyAliveVisualState(IsAlive);
+        }
+
+        private void HandleCleanMatchReset(bool returnToLobby)
         {
             if (Object.HasStateAuthority)
             {
@@ -385,19 +419,23 @@ namespace ColorFun.Player
                 }
 
                 IsAlive = true;
+                IsInLobby = returnToLobby;
                 EquippedPowerUp = PowerUpType.None;
                 PowerUpCharges = 0;
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
 
-                Vector3 spawnPos = _gameManager != null
-                    ? _gameManager.GetSpawnPosition(Object.InputAuthority)
-                    : new Vector3(0f, 1.5f, 0f);
+                LobbyAndRespawnManager lobbyManager = FindAnyObjectByType<LobbyAndRespawnManager>();
+                Vector3 spawnPos = returnToLobby && lobbyManager != null
+                    ? lobbyManager.GetLobbySpawnPosition(Object.InputAuthority)
+                    : _gameManager != null
+                        ? _gameManager.GetSpawnPosition(Object.InputAuthority)
+                        : new Vector3(0f, 1.5f, 0f);
 
                 _ncc.Teleport(spawnPos, Quaternion.identity);
             }
 
-            ApplyAliveVisualState(true);
+            ApplyAliveVisualState(IsAlive);
         }
 
         #endregion
@@ -417,6 +455,10 @@ namespace ColorFun.Player
                         if (!IsAlive) OnPlayerEliminated?.Invoke();
                         break;
 
+                    case nameof(IsInLobby):
+                        ApplyAliveVisualState(IsAlive);
+                        break;
+
                     case nameof(TackleSwingCounter):
                         OnTacklePerformed?.Invoke();
                         break;
@@ -434,7 +476,7 @@ namespace ColorFun.Player
 
         private void ApplyAliveVisualState(bool alive)
         {
-            if (liveVisualsRoot != null) liveVisualsRoot.SetActive(alive);
+            if (liveVisualsRoot != null) liveVisualsRoot.SetActive(alive || IsInLobby);
             if (hitboxCollider != null) hitboxCollider.enabled = alive;
 
             CharacterController cc = GetComponent<CharacterController>();

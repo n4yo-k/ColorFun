@@ -31,10 +31,10 @@ namespace ColorFun.Networking
 
         [Header("MVP Timing (Segundos)")]
         [SerializeField] private float telegraphingDuration = 1.5f;
-        [SerializeField] private float scrambleDuration = 4.0f;
-        [SerializeField] private float preCollapseWarningDuration = 0.8f;
-        [SerializeField] private float collapseFallDuration = 1.2f;
-        [SerializeField] private float postCollapseRecoveryDuration = 1.0f;
+        [SerializeField] private float scrambleDuration = 5.0f;
+        [SerializeField] private float preCollapseWarningDuration = 0f;
+        [SerializeField] private float collapseFallDuration = 3.0f;
+        [SerializeField] private float postCollapseRecoveryDuration = 0f;
 
         [Header("Lobby Rules")]
         [SerializeField] private int minPlayersToStart = 2;
@@ -83,7 +83,7 @@ namespace ColorFun.Networking
         public event Action<PlayerRef, string> OnWinnerDeclared;
         public event Action OnCollapseWarningStarted;
         public event Action OnCollapseFallStarted;
-        public event Action OnCleanMatchResetRequested;
+        public event Action<bool> OnCleanMatchResetRequested;
         public event Action OnLobbyUpdated;
 
         private ChangeDetector _changeDetector;
@@ -317,13 +317,13 @@ namespace ColorFun.Networking
             }
 
             RecalculatePlayerCounts();
-            RPC_NotifyCleanReset();
 
             if (returnToLobby)
             {
                 CurrentState = MatchState.WaitingForPlayers;
                 StateTimer = TickTimer.None;
                 CurrentStateTotalDuration = 0f;
+                RPC_NotifyCleanReset(true);
                 OnMatchStateChanged?.Invoke(CurrentState);
             }
             else
@@ -333,9 +333,9 @@ namespace ColorFun.Networking
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-        private void RPC_NotifyCleanReset()
+        private void RPC_NotifyCleanReset(bool returnToLobby)
         {
-            OnCleanMatchResetRequested?.Invoke();
+            OnCleanMatchResetRequested?.Invoke(returnToLobby);
         }
 
         public Vector3 GetSpawnPosition(PlayerRef player)
@@ -393,6 +393,7 @@ namespace ColorFun.Networking
 
         private void StartNewMatchInternal()
         {
+            RPC_NotifyCleanReset(false);
             CurrentRoundNumber = 1;
             WinnerPlayer = PlayerRef.None;
             WinnerName = string.Empty;

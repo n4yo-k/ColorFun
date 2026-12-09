@@ -8,7 +8,8 @@ namespace ColorFun.Player
     public class CameraFollowTarget : MonoBehaviour
     {
         [SerializeField] private Transform target;
-        [SerializeField] private Vector3 offset = new Vector3(0, 28f, -30f);
+        [SerializeField] private Vector3 offset = new Vector3(0, 10f, -18f);
+        [SerializeField, Range(15f, 60f)] private float cameraPitch = 29f;
         [SerializeField] private float smoothSpeed = 6f;
 
         public void SetTarget(Transform newTarget)
@@ -27,7 +28,7 @@ namespace ColorFun.Player
 
             Vector3 desiredPosition = target.position + offset;
             transform.position = Vector3.Lerp(transform.position, desiredPosition, smoothSpeed * Time.deltaTime);
-            transform.rotation = Quaternion.Euler(42f, 0f, 0f);
+            transform.rotation = Quaternion.Euler(cameraPitch, 0f, 0f);
         }
     }
 }

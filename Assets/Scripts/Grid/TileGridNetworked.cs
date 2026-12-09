@@ -8,7 +8,7 @@ namespace ColorFun.Grid
 {
     /// <summary>
     /// Tablero 8x8 sincronizado en red con Photon Fusion 2.
-    /// Maneja paleta por ronda, estado de advertencia previo (0.8s), colapso y zonas temporales de Slime.
+    /// Maneja paleta por ronda, colapso y zonas temporales de Slime.
     /// 100% modular por referencias serializadas ([SerializeField]).
     /// </summary>
     public class TileGridNetworked : NetworkBehaviour
@@ -63,6 +63,22 @@ namespace ColorFun.Grid
 
         public TileColorType SafeColor => (TileColorType)SafeColorIndex;
         public IReadOnlyList<TileController> Tiles => _tiles;
+        public float TileSize => tileSize;
+        public float TileSpacing => tileSpacing;
+        public Vector2 BoardHalfExtents
+        {
+            get
+            {
+                float radius = tileSize * 0.5f;
+                float horizontalStep = radius * Mathf.Sqrt(3f) + tileSpacing;
+                float verticalStep = radius * 1.5f + tileSpacing;
+                float halfWidth = (GridWidth - 1) * 0.5f * horizontalStep
+                    + (GridHeight / 2) / (float)GridHeight * 0.5f * horizontalStep
+                    + radius * Mathf.Sqrt(3f) * 0.5f;
+                float halfDepth = (GridHeight - 1) * 0.5f * verticalStep + radius;
+                return new Vector2(halfWidth, halfDepth);
+            }
+        }
 
         public event Action<TileColorType> OnSafeColorAnnounced;
         public event Action OnGridCollapsed;
@@ -124,7 +140,11 @@ namespace ColorFun.Grid
                 }
             }
 
-            if (_tiles.Count == MaxTiles) return;
+            if (_tiles.Count == MaxTiles)
+            {
+                PositionTilesAsHexGrid();
+                return;
+            }
 
             if (tilePrefab == null)
             {
@@ -138,24 +158,43 @@ namespace ColorFun.Grid
             }
             _tiles.Clear();
 
-            float step = tileSize + tileSpacing;
-            float offsetX = (GridWidth - 1) * step * 0.5f;
-            float offsetZ = (GridHeight - 1) * step * 0.5f;
-
             int index = 0;
             for (int z = 0; z < GridHeight; z++)
             {
                 for (int x = 0; x < GridWidth; x++)
                 {
-                    Vector3 localPos = new Vector3(x * step - offsetX, 0f, z * step - offsetZ);
                     TileController tile = Instantiate(tilePrefab, parent);
                     tile.name = $"Tile_{x}_{z}";
-                    tile.transform.localPosition = localPos;
-                    tile.transform.localRotation = Quaternion.identity;
                     tile.Configure(index, colorPalette, collapseWarningMaterial, slimeOverrideMaterial);
                     _tiles.Add(tile);
                     index++;
                 }
+            }
+
+            PositionTilesAsHexGrid();
+        }
+
+        private void PositionTilesAsHexGrid()
+        {
+            float radius = tileSize * 0.5f;
+            float horizontalStep = radius * Mathf.Sqrt(3f) + tileSpacing;
+            float verticalStep = radius * 1.5f + tileSpacing;
+            float rowOffsetCenter = (GridHeight / 2) / (float)GridHeight * 0.5f * horizontalStep;
+
+            for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
+            {
+                TileController tile = _tiles[i];
+                if (tile == null) continue;
+
+                int x = i % GridWidth;
+                int z = i / GridWidth;
+                float localX = (x - (GridWidth - 1) * 0.5f) * horizontalStep
+                    + (z % 2) * horizontalStep * 0.5f
+                    - rowOffsetCenter;
+                float localZ = (z - (GridHeight - 1) * 0.5f) * verticalStep;
+
+                tile.transform.localPosition = new Vector3(localX, 0f, localZ);
+                tile.transform.localRotation = Quaternion.identity;
             }
         }
 
@@ -217,6 +256,10 @@ namespace ColorFun.Grid
             int minSafe = Mathf.Clamp(minSafeTilesPerRound, 1, MaxTiles);
             int maxSafe = Mathf.Clamp(maxSafeTilesPerRound, minSafe, MaxTiles);
             int safeCount = UnityEngine.Random.Range(minSafe, maxSafe + 1);
+            safeCount = Mathf.Clamp(
+                Mathf.Max(safeCount, Mathf.CeilToInt(MaxTiles * 0.15f)),
+                1,
+                MaxTiles);
 
             _shuffledIndicesBuffer.Clear();
             for (int i = 0; i < MaxTiles; i++) _shuffledIndicesBuffer.Add(i);

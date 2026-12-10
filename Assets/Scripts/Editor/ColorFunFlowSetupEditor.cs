@@ -90,17 +90,22 @@ namespace ColorFun.Editor
                 controller = AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
             }
 
-            var rootStateMachine = controller.layers[0].stateMachine;
-            rootStateMachine.states = new ChildAnimatorState[0];
+            string idlePath = $"{AnimationsDir}/Idle.fbx";
+            string runPath = $"{AnimationsDir}/Standard Run.fbx";
+            if (!EnsureLoopingClip(idlePath) || !EnsureLoopingClip(runPath))
+                return null;
 
-            var idleClip = LoadFirstClip($"{AnimationsDir}/Idle.fbx");
-            var runClip = LoadFirstClip($"{AnimationsDir}/Standard Run.fbx");
+            var idleClip = LoadFirstClip(idlePath);
+            var runClip = LoadFirstClip(runPath);
             var punchClip = LoadFirstClip($"{AnimationsDir}/Cross Punch.fbx");
-            if (idleClip == null)
+            if (idleClip == null || runClip == null)
             {
-                Debug.LogError($"Idle animation clip not found at {AnimationsDir}/Idle.fbx");
+                Debug.LogError($"Idle or movement clip not found at {idlePath} or {runPath}.");
                 return null;
             }
+
+            var rootStateMachine = controller.layers[0].stateMachine;
+            rootStateMachine.states = new ChildAnimatorState[0];
 
             EnsureAnimatorParameter(controller, "Speed", AnimatorControllerParameterType.Float);
             EnsureAnimatorParameter(controller, "Grounded", AnimatorControllerParameterType.Bool);
@@ -122,7 +127,7 @@ namespace ColorFun.Editor
 
                 AnimatorStateTransition stopRunning = runState.AddTransition(idleState);
                 stopRunning.hasExitTime = false;
-                stopRunning.duration = 0.16f;
+                stopRunning.duration = 0.12f;
                 stopRunning.AddCondition(AnimatorConditionMode.Less, 0.1f, "Speed");
             }
 
@@ -139,12 +144,54 @@ namespace ColorFun.Editor
         private static void EnsureAnimatorParameter(AnimatorController controller, string name,
             AnimatorControllerParameterType type)
         {
-            foreach (AnimatorControllerParameter parameter in controller.parameters)
+            AnimatorControllerParameter[] parameters = controller.parameters;
+            for (int i = 0; i < parameters.Length; i++)
             {
-                if (parameter.name == name) return;
+                AnimatorControllerParameter parameter = parameters[i];
+                if (parameter.name != name) continue;
+                if (parameter.type == type) return;
+
+                controller.RemoveParameter(i);
+                break;
             }
 
             controller.AddParameter(name, type);
+        }
+
+        private static bool EnsureLoopingClip(string fbxPath)
+        {
+            ModelImporter importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (importer == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] No se pudo importar el clip: {fbxPath}");
+                return false;
+            }
+
+            ModelImporterClipAnimation[] clips = importer.clipAnimations;
+            if (clips == null || clips.Length == 0)
+                clips = importer.defaultClipAnimations;
+            if (clips == null || clips.Length == 0)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] El FBX no contiene clips de animación: {fbxPath}");
+                return false;
+            }
+
+            bool changed = false;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i].loopTime && clips[i].loopPose) continue;
+                clips[i].loopTime = true;
+                clips[i].loopPose = true;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                importer.clipAnimations = clips;
+                importer.SaveAndReimport();
+            }
+
+            return true;
         }
 
         private static AnimationClip LoadFirstClip(string fbxPath)
@@ -187,6 +234,7 @@ namespace ColorFun.Editor
                 if (animator == null) animator = instance.AddComponent<Animator>();
                 animator.runtimeAnimatorController = controller;
                 animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
                 CharacterController characterController = instance.GetComponent<CharacterController>();
                 if (characterController == null)

@@ -320,7 +320,9 @@ namespace ColorFun.Editor
             ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
             velocity.enabled = true;
             velocity.radial = new ParticleSystem.MinMaxCurve(-1.35f, -2.3f);
-            velocity.orbitalY = new ParticleSystem.MinMaxCurve(0.8f, 1.8f);
+            velocity.orbitalX = new ParticleSystem.MinMaxCurve(0f);
+            velocity.orbitalY = new ParticleSystem.MinMaxCurve(1.3f);
+            velocity.orbitalZ = new ParticleSystem.MinMaxCurve(0f);
             velocity.y = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
 
             ParticleSystem.NoiseModule noise = particles.noise;

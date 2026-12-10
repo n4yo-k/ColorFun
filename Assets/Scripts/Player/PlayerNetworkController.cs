@@ -129,7 +129,15 @@ namespace ColorFun.Player
 
             if (characterAnimator == null)
             {
-                characterAnimator = GetComponentInChildren<Animator>();
+                characterAnimator = GetComponent<Animator>();
+                if (characterAnimator == null)
+                    characterAnimator = GetComponentInChildren<Animator>(true);
+            }
+            if (characterAnimator != null)
+            {
+                characterAnimator.enabled = true;
+                characterAnimator.applyRootMotion = false;
+                characterAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             CacheAnimatorParameters();
         }
@@ -904,9 +912,21 @@ namespace ColorFun.Player
         {
             if (characterAnimator == null) return;
 
-            float horizontalSpeed = (IsAlive || IsInLobby) ? NetworkedSpeed : 0f;
+            float horizontalSpeed = 0f;
+            if (IsAlive || IsInLobby)
+            {
+                if (Object != null && Object.HasInputAuthority && _ncc != null)
+                {
+                    horizontalSpeed = new Vector2(_ncc.Velocity.x, _ncc.Velocity.z).magnitude;
+                }
+                else
+                {
+                    horizontalSpeed = NetworkedSpeed;
+                }
+            }
+
             if (_hasSpeedParameter)
-                characterAnimator.SetFloat(SpeedAnimHash, horizontalSpeed);
+                characterAnimator.SetFloat(SpeedAnimHash, horizontalSpeed, 0.08f, Time.deltaTime);
 
             bool grounded = _ncc != null && _ncc.Grounded;
             float verticalSpeed = _ncc != null ? _ncc.Velocity.y : 0f;

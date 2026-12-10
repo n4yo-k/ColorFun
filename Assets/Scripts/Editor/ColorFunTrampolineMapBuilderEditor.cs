@@ -285,7 +285,9 @@ namespace ColorFun.Editor
             ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
             velocity.enabled = true;
             velocity.y = new ParticleSystem.MinMaxCurve(0.38f, 0.85f);
-            velocity.orbitalY = new ParticleSystem.MinMaxCurve(1.5f, 2.8f);
+            velocity.orbitalX = new ParticleSystem.MinMaxCurve(0f);
+            velocity.orbitalY = new ParticleSystem.MinMaxCurve(2.15f);
+            velocity.orbitalZ = new ParticleSystem.MinMaxCurve(0f);
 
             ParticleSystem.ColorOverLifetimeModule color = particles.colorOverLifetime;
             color.enabled = true;

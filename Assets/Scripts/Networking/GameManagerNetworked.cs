@@ -86,6 +86,8 @@ namespace ColorFun.Networking
         private bool _collapseFallTriggeredThisRound;
         private bool _lobbyInitialized;
         private readonly Dictionary<PlayerRef, string> _playerNames = new Dictionary<PlayerRef, string>();
+        private bool HasActiveStateAuthority =>
+            Object != null && Object.IsValid && Object.HasStateAuthority && Runner != null;
 
         private void Awake()
         {
@@ -391,7 +393,7 @@ namespace ColorFun.Networking
 
         public override void FixedUpdateNetwork()
         {
-            if (!Object.HasStateAuthority) return;
+            if (!HasActiveStateAuthority) return;
 
             switch (CurrentState)
             {
@@ -423,7 +425,15 @@ namespace ColorFun.Networking
 
         private void StartNewMatchInternal()
         {
+            if (!HasActiveStateAuthority)
+            {
+                Debug.LogError("[GameManagerNetworked] No se puede iniciar una ronda sin State Authority activa.", this);
+                return;
+            }
+
             if (mapManager == null) mapManager = GetComponent<MapManager>();
+            if (mapManager == null) mapManager = FindAnyObjectByType<MapManager>();
+            if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
             if (mapManager != null)
                 mapManager.SelectMap(GameSessionConfig.SelectedMapIndex);
             else
@@ -454,9 +464,25 @@ namespace ColorFun.Networking
             CurrentStateTotalDuration = telegraphingDuration;
             StateTimer = TickTimer.CreateFromSeconds(Runner, telegraphingDuration);
 
+            if (tileGrid == null)
+                tileGrid = FindAnyObjectByType<TileGridNetworked>();
+
             if (tileGrid != null)
             {
-                tileGrid.GenerateRoundPalette();
+                tileGrid.EnsureGridSpawned();
+                if (tileGrid.Object != null && tileGrid.Object.IsValid &&
+                    tileGrid.Object.HasStateAuthority)
+                {
+                    tileGrid.GenerateRoundPalette();
+                }
+                else
+                {
+                    Debug.LogError("[GameManagerNetworked] TileGridNetworked debe tener un NetworkObject activo con State Authority.", tileGrid);
+                }
+            }
+            else
+            {
+                Debug.LogError("[GameManagerNetworked] No se encontró TileGridNetworked; no se puede generar el color seguro.", this);
             }
 
             if (floatingIslandsMechanic != null)

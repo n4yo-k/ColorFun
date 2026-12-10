@@ -67,7 +67,10 @@ namespace ColorFun.Maps
                 Debug.LogWarning("[MapManager] Map Environment Containers debe tener un contenedor por cada Map Theme, en el mismo orden.", this);
 
             if (Object.HasStateAuthority)
+            {
                 CurrentMapIndex = -1;
+                SelectMap(GameSessionConfig.SelectedMapIndex);
+            }
 
             if (CurrentTheme != null)
                 ApplyCurrentMap();

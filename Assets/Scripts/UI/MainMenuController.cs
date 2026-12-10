@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using ColorFun.Core;
 
 namespace ColorFun.UI
@@ -13,20 +14,27 @@ namespace ColorFun.UI
         [SerializeField] private Button soundBtn;
 
         [Header("Audio")]
+        [SerializeField] private VideoPlayer menuVideoPlayer;
         [SerializeField] private AudioSource menuVideoAudioSource;
 
         [SerializeField] private string characterSelectSceneName = "CharacterSelect";
 
         private void Awake()
         {
-            if (menuVideoAudioSource == null)
+            if (menuVideoPlayer == null || menuVideoAudioSource == null)
             {
                 var videoPlayerObj = GameObject.Find("MenuVideoPlayer");
                 if (videoPlayerObj != null)
                 {
-                    menuVideoAudioSource = videoPlayerObj.GetComponent<AudioSource>();
+                    if (menuVideoPlayer == null)
+                        menuVideoPlayer = videoPlayerObj.GetComponent<VideoPlayer>();
+                    if (menuVideoAudioSource == null)
+                        menuVideoAudioSource = videoPlayerObj.GetComponent<AudioSource>();
                 }
             }
+
+            if (menuVideoPlayer != null && menuVideoAudioSource == null)
+                menuVideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
 
             if (playBtn != null)
                 playBtn.onClick.AddListener(OnPlayClicked);
@@ -55,6 +63,11 @@ namespace ColorFun.UI
             if (menuVideoAudioSource != null)
             {
                 menuVideoAudioSource.mute = !menuVideoAudioSource.mute;
+            }
+            else if (menuVideoPlayer != null)
+            {
+                bool mute = !menuVideoPlayer.GetDirectAudioMute(0);
+                menuVideoPlayer.SetDirectAudioMute(0, mute);
             }
         }
     }

@@ -1,3 +1,4 @@
+using System.Collections;
 using Fusion;
 using UnityEngine;
 using ColorFun.Networking;
@@ -9,10 +10,13 @@ namespace ColorFun.Core
         [SerializeField] private GameObject[] characterPrefabs;
         [SerializeField] private Transform[] spawnPoints;
 
-        private void Start()
+        private IEnumerator Start()
         {
             if (characterPrefabs == null || characterPrefabs.Length == 0)
-                return;
+            {
+                Debug.LogError("[GameCharacterSpawner] Asigna los cinco prefabs de personaje en el Inspector.", this);
+                yield break;
+            }
 
             if (!GameSessionConfig.IsMultiplayer)
             {
@@ -27,13 +31,30 @@ namespace ColorFun.Core
                 var go = Instantiate(characterPrefabs[idx], pos, rot);
                 var netObj = go.GetComponent<NetworkObject>();
                 if (netObj != null) Destroy(netObj);
-                return;
+
+                yield return null;
+                GameManagerNetworked gameManager = GameManagerNetworked.Instance
+                    ?? FindAnyObjectByType<GameManagerNetworked>();
+                if (gameManager == null)
+                {
+                    Debug.LogError("[GameCharacterSpawner] No se encontró GameManagerNetworked para iniciar la partida Solo.", this);
+                    yield break;
+                }
+
+                gameManager.HostStartMatch();
+                yield break;
             }
 
             var runner = FindFirstObjectByType<NetworkRunner>();
             if (runner != null && runner.IsServer)
             {
                 var players = FindObjectsByType<CharacterSelectNetworkPlayer>(FindObjectsSortMode.None);
+                if (players.Length == 0)
+                {
+                    Debug.LogError("[GameCharacterSpawner] La sesión no tiene jugadores de selección sincronizados.", this);
+                    yield break;
+                }
+
                 for (int i = 0; i < players.Length; i++)
                 {
                     int charIdx = Mathf.Clamp(players[i].SelectedCharacterIndex, 0, characterPrefabs.Length - 1);
@@ -46,8 +67,18 @@ namespace ColorFun.Core
                     {
                         runner.Spawn(netPrefab, pos, Quaternion.identity, players[i].Object.InputAuthority);
                     }
+                    else
+                    {
+                        Debug.LogError($"[GameCharacterSpawner] El prefab {characterPrefabs[charIdx].name} no tiene NetworkBehaviour.", this);
+                    }
                 }
             }
+            else
+            {
+                Debug.LogError("[GameCharacterSpawner] La partida Multijugador requiere una sesión Photon Fusion activa.", this);
+            }
+
+            yield break;
         }
     }
 }

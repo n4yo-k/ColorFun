@@ -16,8 +16,8 @@ namespace ColorFun.Core
 
         public static readonly string[] MapNames =
         {
-            "Abyss", "Acid", "CyberSweepers", "Electric", "FloatingIslands",
-            "Ice", "Lava", "NeonDisco", "Trampoline", "WindStorm"
+            "Lava", "Ice", "Acid", "Electric", "Trampoline",
+            "CyberSweepers", "Abyss", "WindStorm", "NeonDisco", "FloatingIslands"
         };
     }
 }

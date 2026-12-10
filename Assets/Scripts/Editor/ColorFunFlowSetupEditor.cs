@@ -110,7 +110,7 @@ namespace ColorFun.Editor
                     continue;
                 }
 
-                var instance = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+                var instance = Object.Instantiate(fbx);
                 instance.name = charName;
 
                 var animator = instance.GetComponent<Animator>();
@@ -185,6 +185,7 @@ namespace ColorFun.Editor
                 Debug.LogError("Canvas not found in MainMenu.unity");
                 return;
             }
+            canvas.transform.localScale = Vector3.one;
 
             var oldPanel = canvas.transform.Find("MainMenuButtonsPanel");
             if (oldPanel != null) Object.DestroyImmediate(oldPanel.gameObject);
@@ -242,6 +243,12 @@ namespace ColorFun.Editor
                 img.sprite = sprite;
                 img.preserveAspect = true;
             }
+            else
+            {
+                Debug.LogError($"Button sprite not imported as a Sprite: {spritePath}");
+            }
+            img.color = Color.white;
+            img.raycastTarget = true;
             return go.GetComponent<Button>();
         }
 
@@ -253,8 +260,8 @@ namespace ColorFun.Editor
             var cam = Camera.main;
             if (cam != null)
             {
-                cam.transform.position = new Vector3(0f, 1.3f, -3.5f);
-                cam.transform.rotation = Quaternion.Euler(5f, 0f, 0f);
+                cam.transform.position = new Vector3(0f, 1.45f, -4.8f);
+                cam.transform.LookAt(new Vector3(0f, 0.95f, 0f));
             }
 
             var spawnPoint = new GameObject("PreviewSpawnPoint");
@@ -340,7 +347,6 @@ namespace ColorFun.Editor
             so.FindProperty("readyStartButton").objectReferenceValue = readyBtn;
             so.FindProperty("mapDropdown").objectReferenceValue = mapDropdown;
             so.FindProperty("multiplayerStatusText").objectReferenceValue = statusText;
-            so.FindProperty("networkPlayerPrefab").objectReferenceValue = netPlayerPrefab;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, scenePath);
@@ -350,6 +356,15 @@ namespace ColorFun.Editor
         {
             string scenePath = "Assets/Scenes/SampleScene.unity";
             var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+            foreach (var go in Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (go != null && PrefabUtility.IsPrefabAssetMissing(go))
+                {
+                    Debug.Log($"[ColorFunFlowSetupEditor] Removing missing prefab instance: {go.name}");
+                    Object.DestroyImmediate(go);
+                }
+            }
 
             var spawner = Object.FindFirstObjectByType<GameCharacterSpawner>();
             if (spawner == null)

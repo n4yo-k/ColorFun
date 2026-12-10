@@ -426,7 +426,7 @@ namespace ColorFun.Networking
         {
             if (mapManager == null) mapManager = GetComponent<MapManager>();
             if (mapManager != null)
-                mapManager.SelectRandomMap();
+                mapManager.SelectMap(GameSessionConfig.SelectedMapIndex);
             else
                 Debug.LogWarning("[GameManagerNetworked] No se encontró MapManager; se inicia sin selección aleatoria de mapa.", this);
 

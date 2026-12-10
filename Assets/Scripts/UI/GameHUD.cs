@@ -105,7 +105,7 @@ namespace ColorFun.UI
             Instance = this;
 
             // Evita superposición de paneles antes de que la red inicialice
-            if (lobbyPanelRoot != null) lobbyPanelRoot.SetActive(true);
+            if (lobbyPanelRoot != null) lobbyPanelRoot.SetActive(GameSessionConfig.IsMultiplayer);
             if (gameplayHudRoot != null) gameplayHudRoot.SetActive(false);
             if (podiumPanelRoot != null) podiumPanelRoot.SetActive(false);
             if (eliminatedPanelRoot != null) eliminatedPanelRoot.SetActive(false);
@@ -642,7 +642,8 @@ namespace ColorFun.UI
             MatchState state = gameManager.CurrentState;
             _lastVisibleState = state;
 
-            if (lobbyPanelRoot != null) lobbyPanelRoot.SetActive(state == MatchState.WaitingForPlayers);
+            if (lobbyPanelRoot != null)
+                lobbyPanelRoot.SetActive(GameSessionConfig.IsMultiplayer && state == MatchState.WaitingForPlayers);
             if (gameplayHudRoot != null) gameplayHudRoot.SetActive(state == MatchState.Telegraphing || state == MatchState.Scramble || state == MatchState.Collapse);
             if (podiumPanelRoot != null) podiumPanelRoot.SetActive(state == MatchState.GameOver);
         }

@@ -231,6 +231,7 @@ namespace ColorFun.Player
                 _ncc.Move(Vector3.zero);
             }
 
+            ApplyWindStormForce();
             ApplyAbyssAttraction();
             UpdateAcidStepTracking();
             UpdateTrampolineContact();
@@ -282,6 +283,20 @@ namespace ColorFun.Player
             Vector3 velocity = _ncc.Velocity;
             velocity += acceleration * Runner.DeltaTime;
             _ncc.Velocity = velocity;
+        }
+
+        private void ApplyWindStormForce()
+        {
+            if (IsInLobby || (!Object.HasStateAuthority && !Object.HasInputAuthority))
+                return;
+
+            WindStormMechanic windMechanic = WindStormMechanic.Instance;
+            if (windMechanic == null)
+                return;
+
+            Vector3 acceleration = windMechanic.GetWindAcceleration();
+            if (acceleration.sqrMagnitude > 0f)
+                _ncc.Velocity += acceleration * Runner.DeltaTime;
         }
 
         private void ExecuteMeleeTackle()

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using ColorFun.Core;
 using ColorFun.Ghost;
 using ColorFun.Grid;
+using ColorFun.Maps;
 using ColorFun.Networking;
 using ColorFun.Player;
 
@@ -258,13 +259,17 @@ namespace ColorFun.UI
 
             if (stateBannerText != null)
             {
-                stateBannerText.text = state switch
-                {
-                    MatchState.Telegraphing => "¡ATENCIÓN AL COLOR!",
-                    MatchState.Scramble => "¡CORRE A LA BALDOSA!",
-                    MatchState.Collapse => gameManager.IsPreCollapseWarning ? "¡TIEMBLA EL SUELO!" : "¡COLAPSO!",
-                    _ => ""
-                };
+                bool windGustActive = WindStormMechanic.Instance != null &&
+                                      WindStormMechanic.Instance.IsWindGustActive;
+                stateBannerText.text = windGustActive
+                    ? "¡Viento Fuerte!"
+                    : state switch
+                    {
+                        MatchState.Telegraphing => "¡ATENCIÓN AL COLOR!",
+                        MatchState.Scramble => "¡CORRE A LA BALDOSA!",
+                        MatchState.Collapse => gameManager.IsPreCollapseWarning ? "¡TIEMBLA EL SUELO!" : "¡COLAPSO!",
+                        _ => ""
+                    };
             }
 
             float remaining = gameManager.GetRemainingStateTime();

@@ -22,6 +22,7 @@ namespace ColorFun.Maps
         private AudioClip _proceduralTrampolineBounceClip;
         private AudioClip _proceduralAbyssAmbientClip;
         private AudioClip _proceduralCyberImpactClip;
+        private AudioClip _proceduralWindGustClip;
         private AudioSource _abyssAmbientSource;
 
         private void Awake()
@@ -196,6 +197,19 @@ namespace ColorFun.Maps
             audioSource.PlayOneShot(_proceduralCyberImpactClip, proceduralVolume);
         }
 
+        public void PlayWindGust(AudioClip overrideClip = null)
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el vendaval.", this);
+                return;
+            }
+
+            AudioClip clip = overrideClip != null ? overrideClip : GetProceduralWindGust();
+            audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
         private AudioClip GetProceduralAbyssAmbient()
         {
             if (_proceduralAbyssAmbientClip != null) return _proceduralAbyssAmbientClip;
@@ -306,6 +320,37 @@ namespace ColorFun.Maps
             return _proceduralSizzleClip;
         }
 
+        private AudioClip GetProceduralWindGust()
+        {
+            if (_proceduralWindGustClip != null) return _proceduralWindGustClip;
+
+            const float duration = 3f;
+            int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[sampleCount];
+            uint noiseState = 29873421u;
+            float filteredNoise = 0f;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SampleRate;
+                float envelope = Mathf.Clamp01(t / 0.22f) *
+                                 Mathf.Clamp01((duration - t) / 0.32f);
+                noiseState = noiseState * 1664525u + 1013904223u;
+                float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                filteredNoise = Mathf.Lerp(filteredNoise, noise, 0.075f);
+                float modulation = 0.72f + 0.22f * Mathf.Sin(2f * Mathf.PI * 0.65f * t);
+                float rumble = Mathf.Sin(2f * Mathf.PI * 58f * t) * 0.22f +
+                               Mathf.Sin(2f * Mathf.PI * 91f * t) * 0.1f;
+                samples[i] = Mathf.Clamp(
+                    (filteredNoise * 0.75f + rumble) * modulation * envelope, -1f, 1f);
+            }
+
+            _proceduralWindGustClip = AudioClip.Create(
+                "WindStorm_Gust", sampleCount, 1, SampleRate, false);
+            _proceduralWindGustClip.SetData(samples, 0);
+            return _proceduralWindGustClip;
+        }
+
         private AudioClip GetProceduralClip(MapMechanicType mechanic)
         {
             if (_proceduralClips.TryGetValue(mechanic, out AudioClip existing) && existing != null)
@@ -376,6 +421,7 @@ namespace ColorFun.Maps
             if (_proceduralTrampolineBounceClip != null) Destroy(_proceduralTrampolineBounceClip);
             if (_proceduralAbyssAmbientClip != null) Destroy(_proceduralAbyssAmbientClip);
             if (_proceduralCyberImpactClip != null) Destroy(_proceduralCyberImpactClip);
+            if (_proceduralWindGustClip != null) Destroy(_proceduralWindGustClip);
         }
     }
 }

@@ -27,6 +27,7 @@ namespace ColorFun.Networking
         [SerializeField] private CyberSweepersMechanic cyberSweepersMechanic;
         [SerializeField] private WindStormMechanic windStormMechanic;
         [SerializeField] private NeonDiscoMechanic neonDiscoMechanic;
+        [SerializeField] private FloatingIslandsMechanic floatingIslandsMechanic;
 
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
@@ -147,6 +148,8 @@ namespace ColorFun.Networking
             if (windStormMechanic == null) windStormMechanic = FindAnyObjectByType<WindStormMechanic>();
             if (neonDiscoMechanic == null) neonDiscoMechanic = GetComponent<NeonDiscoMechanic>();
             if (neonDiscoMechanic == null) neonDiscoMechanic = FindAnyObjectByType<NeonDiscoMechanic>();
+            if (floatingIslandsMechanic == null) floatingIslandsMechanic = GetComponent<FloatingIslandsMechanic>();
+            if (floatingIslandsMechanic == null) floatingIslandsMechanic = FindAnyObjectByType<FloatingIslandsMechanic>();
 
             if (Object.HasStateAuthority)
             {
@@ -457,6 +460,8 @@ namespace ColorFun.Networking
                 tileGrid.GenerateRoundPalette();
             }
 
+            if (floatingIslandsMechanic != null)
+                floatingIslandsMechanic.BeginRound();
             if (lavaMapMechanic != null)
                 lavaMapMechanic.BeginRound();
             if (acidMapMechanic != null)

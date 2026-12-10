@@ -70,6 +70,7 @@ namespace ColorFun.Player
         [Networked] private int TrackedTrampolineTileIndex { get; set; } = -1;
         [Networked] private int TrampolineBounceCounter { get; set; }
         [Networked] private int IceJumpCounter { get; set; }
+        [Networked] private int FloatingIslandsJumpCounter { get; set; }
         [Networked] private int OverheatTileIndex { get; set; } = -1;
         [Networked] private TickTimer OverheatExposureTimer { get; set; }
         [Networked] private NetworkBool HasBurnedOnOverheatTile { get; set; }
@@ -95,6 +96,7 @@ namespace ColorFun.Player
         private int _lastPlayedAcidStepCounter;
         private int _lastPlayedElectricShockCounter;
         private int _lastPlayedTrampolineBounceCounter;
+        private int _lastPlayedFloatingIslandsJumpCounter;
         private float _nextIceFrostTime;
 
         private void Awake()
@@ -115,6 +117,7 @@ namespace ColorFun.Player
             _lastPlayedAcidStepCounter = AcidStepCounter;
             _lastPlayedElectricShockCounter = ElectricShockCounter;
             _lastPlayedTrampolineBounceCounter = TrampolineBounceCounter;
+            _lastPlayedFloatingIslandsJumpCounter = FloatingIslandsJumpCounter;
             _tileGrid = FindAnyObjectByType<TileGridNetworked>();
             _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             _mapManager = MapManager.Instance ?? FindAnyObjectByType<MapManager>();
@@ -208,6 +211,12 @@ namespace ColorFun.Player
                         IceMapMechanic.Instance.IsIceMapActive)
                     {
                         IceJumpCounter++;
+                    }
+                    if (Object.HasStateAuthority && wasGrounded &&
+                        FloatingIslandsMechanic.Instance != null &&
+                        FloatingIslandsMechanic.Instance.IsFloatingIslandsActive)
+                    {
+                        FloatingIslandsJumpCounter++;
                     }
                 }
 
@@ -658,6 +667,18 @@ namespace ColorFun.Player
                             TrampolineMapMechanic.Instance?.PlayBounceFeedback(feetPosition);
                         }
                         _lastPlayedTrampolineBounceCounter = TrampolineBounceCounter;
+                        break;
+
+                    case nameof(FloatingIslandsJumpCounter):
+                        if (FloatingIslandsJumpCounter > _lastPlayedFloatingIslandsJumpCounter)
+                        {
+                            CharacterController characterController = GetComponent<CharacterController>();
+                            Vector3 feetPosition = characterController != null
+                                ? characterController.bounds.min + Vector3.up * 0.08f
+                                : transform.position + Vector3.up * 0.08f;
+                            FloatingIslandsMechanic.Instance?.PlayJumpFeedback(feetPosition);
+                        }
+                        _lastPlayedFloatingIslandsJumpCounter = FloatingIslandsJumpCounter;
                         break;
 
                     case nameof(LavaBurnCounter):

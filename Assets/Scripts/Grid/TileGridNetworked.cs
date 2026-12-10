@@ -16,6 +16,7 @@ namespace ColorFun.Grid
         public const int GridWidth = 8;
         public const int GridHeight = 8;
         public const int MaxTiles = GridWidth * GridHeight;
+        private static readonly int[] FloatingIslandSpawnTileIndices = { 0, 7, 56, 63, 8, 15, 48, 55 };
 
         [Header("Modular Grid References")]
         [SerializeField] private TileController tilePrefab;
@@ -42,10 +43,15 @@ namespace ColorFun.Grid
 
         [Networked, Capacity(MaxTiles)]
         public NetworkArray<NetworkBool> TileSlimeStates => default;
+
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TilePermanentInactiveStates => default;
 #else
         private readonly NetworkArray<byte> _tileColorIndices = new NetworkArray<byte>(MaxTiles);
         private readonly NetworkArray<NetworkBool> _tileActiveStates = new NetworkArray<NetworkBool>(MaxTiles);
         private readonly NetworkArray<NetworkBool> _tileSlimeStates = new NetworkArray<NetworkBool>(MaxTiles);
+        private readonly NetworkArray<NetworkBool> _tilePermanentInactiveStates =
+            new NetworkArray<NetworkBool>(MaxTiles);
 
         [Networked, Capacity(MaxTiles)]
         public NetworkArray<byte> TileColorIndices => _tileColorIndices;
@@ -55,6 +61,9 @@ namespace ColorFun.Grid
 
         [Networked, Capacity(MaxTiles)]
         public NetworkArray<NetworkBool> TileSlimeStates => _tileSlimeStates;
+
+        [Networked, Capacity(MaxTiles)]
+        public NetworkArray<NetworkBool> TilePermanentInactiveStates => _tilePermanentInactiveStates;
 #endif
 
         [Networked] public byte SafeColorIndex { get; set; }
@@ -237,6 +246,7 @@ namespace ColorFun.Grid
                 TileColorIndices.Set(i, (byte)(i % Mathf.Max(1, colorPalette.Length)));
                 TileActiveStates.Set(i, true);
                 TileSlimeStates.Set(i, false);
+                TilePermanentInactiveStates.Set(i, false);
             }
 
             SyncAllTilesFromNetwork();
@@ -253,16 +263,35 @@ namespace ColorFun.Grid
             IsWarningActive = false;
             IsCollapsed = false;
 
-            int minSafe = Mathf.Clamp(minSafeTilesPerRound, 1, MaxTiles);
-            int maxSafe = Mathf.Clamp(maxSafeTilesPerRound, minSafe, MaxTiles);
+            _shuffledIndicesBuffer.Clear();
+            for (int i = 0; i < MaxTiles; i++)
+            {
+                if (TilePermanentInactiveStates[i])
+                {
+                    TileActiveStates.Set(i, false);
+                    TileSlimeStates.Set(i, false);
+                    _slimeTimers[i] = 0f;
+                    continue;
+                }
+
+                _shuffledIndicesBuffer.Add(i);
+                TileActiveStates.Set(i, true);
+            }
+
+            int availableTileCount = _shuffledIndicesBuffer.Count;
+            if (availableTileCount == 0)
+            {
+                Debug.LogError("[TileGridNetworked] No hay baldosas disponibles para generar una ronda.", this);
+                return;
+            }
+
+            int minSafe = Mathf.Clamp(minSafeTilesPerRound, 1, availableTileCount);
+            int maxSafe = Mathf.Clamp(maxSafeTilesPerRound, minSafe, availableTileCount);
             int safeCount = UnityEngine.Random.Range(minSafe, maxSafe + 1);
             safeCount = Mathf.Clamp(
-                Mathf.Max(safeCount, Mathf.CeilToInt(MaxTiles * 0.15f)),
+                Mathf.Max(safeCount, Mathf.CeilToInt(availableTileCount * 0.15f)),
                 1,
-                MaxTiles);
-
-            _shuffledIndicesBuffer.Clear();
-            for (int i = 0; i < MaxTiles; i++) _shuffledIndicesBuffer.Add(i);
+                availableTileCount);
 
             for (int i = 0; i < _shuffledIndicesBuffer.Count; i++)
             {
@@ -270,10 +299,9 @@ namespace ColorFun.Grid
                 (_shuffledIndicesBuffer[i], _shuffledIndicesBuffer[r]) = (_shuffledIndicesBuffer[r], _shuffledIndicesBuffer[i]);
             }
 
-            for (int i = 0; i < MaxTiles; i++)
+            for (int i = 0; i < availableTileCount; i++)
             {
                 int tileIdx = _shuffledIndicesBuffer[i];
-                TileActiveStates.Set(tileIdx, true);
 
                 if (i < safeCount)
                 {
@@ -311,7 +339,8 @@ namespace ColorFun.Grid
 
             for (int i = 0; i < MaxTiles; i++)
             {
-                bool isSafe = TileColorIndices[i] == SafeColorIndex;
+                bool isSafe = !TilePermanentInactiveStates[i] &&
+                              TileColorIndices[i] == SafeColorIndex;
                 TileActiveStates.Set(i, isSafe);
                 if (!isSafe)
                 {
@@ -333,11 +362,59 @@ namespace ColorFun.Grid
 
             for (int i = 0; i < MaxTiles; i++)
             {
-                TileActiveStates.Set(i, true);
+                TileActiveStates.Set(i, !TilePermanentInactiveStates[i]);
             }
 
             SyncAllTilesFromNetwork();
             OnGridRestored?.Invoke();
+        }
+
+        public void SetTileRowPermanentlyUnavailable(int row, bool unavailable)
+        {
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority)
+                return;
+            if (row < 0 || row >= GridHeight)
+            {
+                Debug.LogError($"[TileGridNetworked] Fila fuera de rango: {row}.", this);
+                return;
+            }
+
+            int firstIndex = row * GridWidth;
+            for (int x = 0; x < GridWidth; x++)
+            {
+                int index = firstIndex + x;
+                TilePermanentInactiveStates.Set(index, unavailable);
+                if (unavailable)
+                {
+                    TileActiveStates.Set(index, false);
+                    TileSlimeStates.Set(index, false);
+                    _slimeTimers[index] = 0f;
+                }
+                else
+                {
+                    bool shouldBeActive = !IsCollapsed ||
+                                          TileColorIndices[index] == SafeColorIndex;
+                    TileActiveStates.Set(index, shouldBeActive);
+                }
+            }
+
+            SyncAllTilesFromNetwork();
+        }
+
+        public void ClearPermanentUnavailableTiles()
+        {
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority)
+                return;
+
+            for (int i = 0; i < MaxTiles; i++)
+            {
+                TilePermanentInactiveStates.Set(i, false);
+                bool shouldBeActive = !IsCollapsed ||
+                                      TileColorIndices[i] == SafeColorIndex;
+                TileActiveStates.Set(i, shouldBeActive);
+            }
+
+            SyncAllTilesFromNetwork();
         }
 
         public void ApplySlimeToTileAtPosition(Vector3 worldPos, float duration)
@@ -383,6 +460,7 @@ namespace ColorFun.Grid
 
                     case nameof(IsCollapsed):
                     case nameof(TileActiveStates):
+                    case nameof(TilePermanentInactiveStates):
                         refreshCollapse = true;
                         break;
 
@@ -419,6 +497,8 @@ namespace ColorFun.Grid
                 tile.RestoreImmediate();
                 tile.SetColor((TileColorType)TileColorIndices[i]);
                 tile.SetSlimeState(TileSlimeStates[i]);
+                if (TilePermanentInactiveStates[i])
+                    tile.BeginCollapse();
             }
 
             ApplyWarningVisualsToTiles(IsWarningActive);
@@ -432,7 +512,8 @@ namespace ColorFun.Grid
                 TileController tile = _tiles[i];
                 if (tile == null) continue;
 
-                bool isSafe = TileColorIndices[i] == SafeColorIndex;
+                bool isSafe = TileColorIndices[i] == SafeColorIndex ||
+                              TilePermanentInactiveStates[i];
                 tile.SetWarningState(warningActive && !isSafe);
             }
         }
@@ -453,7 +534,8 @@ namespace ColorFun.Grid
                 TileController tile = _tiles[i];
                 if (tile == null) continue;
 
-                bool shouldBeActive = TileActiveStates[i];
+                bool shouldBeActive = TileActiveStates[i] &&
+                                      !TilePermanentInactiveStates[i];
                 if (!shouldBeActive && tile.IsPhysicallyActive)
                 {
                     tile.BeginCollapse();
@@ -474,6 +556,30 @@ namespace ColorFun.Grid
             if (_tiles.Count == 0) return new Vector3(0f, 1.5f, 0f);
             int[] preferredSlots = { 18, 21, 42, 45, 19, 44, 28, 35 };
             int tileIdx = preferredSlots[slotIndex % preferredSlots.Length];
+            if (tileIdx >= _tiles.Count || _tiles[tileIdx] == null ||
+                !_tiles[tileIdx].IsPhysicallyActive)
+            {
+                tileIdx = FloatingIslandSpawnTileIndices[slotIndex % FloatingIslandSpawnTileIndices.Length];
+                if (tileIdx >= _tiles.Count || _tiles[tileIdx] == null ||
+                    !_tiles[tileIdx].IsPhysicallyActive)
+                {
+                    int startIndex = Mathf.Abs(slotIndex) % _tiles.Count;
+                    for (int offset = 0; offset < _tiles.Count; offset++)
+                    {
+                        int candidateIndex = (startIndex + offset) % _tiles.Count;
+                        if (_tiles[candidateIndex] != null &&
+                            _tiles[candidateIndex].IsPhysicallyActive)
+                        {
+                            tileIdx = candidateIndex;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (tileIdx >= _tiles.Count || _tiles[tileIdx] == null ||
+                !_tiles[tileIdx].IsPhysicallyActive)
+                return new Vector3(0f, 1.5f, 0f);
             return _tiles[tileIdx].transform.position + Vector3.up * 1.2f;
         }
 

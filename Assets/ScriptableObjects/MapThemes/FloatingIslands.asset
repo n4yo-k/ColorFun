@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: FloatingIslands
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: Ruinas Flotantes
+  specialMechanic: 9
+  skyColor: {r: 0.72, g: 0.38, b: 0.16, a: 1}
+  fogColor: {r: 0.16, g: 0.055, b: 0.12, a: 1}
+  fogDensity: 0.011
+  skyboxMaterial: {fileID: 2100000, guid: b90a0ef6d15cfaa48b3f0b9842b7deb2, type: 2}
+  directionalLightColor: {r: 1, g: 0.67, b: 0.34, a: 1}
+  directionalLightIntensity: 1.25
+  stadiumRingColor: {r: 1, g: 0.61, b: 0.16, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: 79b267e3a19cfff48b02e8cfee585211, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: a3d1287f4c6b5b445aa3d3e6bba89f58, type: 2}
+  gravityMultiplier: 1
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

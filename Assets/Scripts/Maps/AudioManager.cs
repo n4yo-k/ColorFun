@@ -13,6 +13,7 @@ namespace ColorFun.Maps
         [SerializeField] private AudioSource audioSource;
         [SerializeField, Range(0f, 1f)] private float proceduralVolume = 0.55f;
         [SerializeField, Range(0f, 1f)] private float abyssAmbientVolume = 0.22f;
+        [SerializeField, Range(0f, 1f)] private float floatingIslandsAmbientVolume = 0.2f;
 
         private readonly Dictionary<MapMechanicType, AudioClip> _proceduralClips =
             new Dictionary<MapMechanicType, AudioClip>();
@@ -24,7 +25,10 @@ namespace ColorFun.Maps
         private AudioClip _proceduralCyberImpactClip;
         private AudioClip _proceduralWindGustClip;
         private AudioClip _proceduralNeonPulseClip;
+        private AudioClip _proceduralFloatingIslandsAmbientClip;
+        private AudioClip _proceduralFloatingIslandsJumpWindClip;
         private AudioSource _abyssAmbientSource;
+        private AudioSource _floatingIslandsAmbientSource;
 
         private void Awake()
         {
@@ -158,6 +162,33 @@ namespace ColorFun.Maps
                 _abyssAmbientSource.Play();
         }
 
+        public void SetFloatingIslandsAmbient(bool active, AudioClip overrideClip = null)
+        {
+            if (!active)
+            {
+                if (_floatingIslandsAmbientSource != null)
+                    _floatingIslandsAmbientSource.Stop();
+                return;
+            }
+
+            if (_floatingIslandsAmbientSource == null)
+            {
+                GameObject ambientObject = new GameObject("Floating_Islands_Ambient_Audio");
+                ambientObject.transform.SetParent(transform, false);
+                _floatingIslandsAmbientSource = ambientObject.AddComponent<AudioSource>();
+                _floatingIslandsAmbientSource.playOnAwake = false;
+                _floatingIslandsAmbientSource.loop = true;
+                _floatingIslandsAmbientSource.spatialBlend = 0f;
+                _floatingIslandsAmbientSource.volume = floatingIslandsAmbientVolume;
+                _floatingIslandsAmbientSource.clip = overrideClip != null
+                    ? overrideClip
+                    : GetProceduralFloatingIslandsAmbient();
+            }
+
+            if (!_floatingIslandsAmbientSource.isPlaying)
+                _floatingIslandsAmbientSource.Play();
+        }
+
         public void PlayCyberSweeperImpact()
         {
             if (audioSource == null) audioSource = GetComponent<AudioSource>();
@@ -247,6 +278,21 @@ namespace ColorFun.Maps
             audioSource.PlayOneShot(_proceduralNeonPulseClip, proceduralVolume);
         }
 
+        public void PlayFloatingIslandsJumpWind(AudioClip overrideClip = null)
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para el viento del salto.", this);
+                return;
+            }
+
+            AudioClip clip = overrideClip != null
+                ? overrideClip
+                : GetProceduralFloatingIslandsJumpWind();
+            audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
         private AudioClip GetProceduralAbyssAmbient()
         {
             if (_proceduralAbyssAmbientClip != null) return _proceduralAbyssAmbientClip;
@@ -269,6 +315,64 @@ namespace ColorFun.Maps
                 "Abyss_Gravitational_Pulse", sampleCount, 1, SampleRate, false);
             _proceduralAbyssAmbientClip.SetData(samples, 0);
             return _proceduralAbyssAmbientClip;
+        }
+
+        private AudioClip GetProceduralFloatingIslandsAmbient()
+        {
+            if (_proceduralFloatingIslandsAmbientClip != null)
+                return _proceduralFloatingIslandsAmbientClip;
+
+            const float duration = 2.4f;
+            int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[sampleCount];
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SampleRate;
+                float pulse = 0.86f + 0.14f *
+                    Mathf.Sin(2f * Mathf.PI * (1f / duration) * t);
+                float tone = Mathf.Sin(2f * Mathf.PI * 110f * t) * 0.48f +
+                             Mathf.Sin(2f * Mathf.PI * 165f * t) * 0.31f +
+                             Mathf.Sin(2f * Mathf.PI * 220f * t) * 0.16f +
+                             Mathf.Sin(2f * Mathf.PI * 330f * t) * 0.05f;
+                samples[i] = Mathf.Clamp(tone * pulse * 0.42f, -1f, 1f);
+            }
+
+            _proceduralFloatingIslandsAmbientClip = AudioClip.Create(
+                "Floating_Islands_Mystic_Ambient", sampleCount, 1, SampleRate, false);
+            _proceduralFloatingIslandsAmbientClip.SetData(samples, 0);
+            return _proceduralFloatingIslandsAmbientClip;
+        }
+
+        private AudioClip GetProceduralFloatingIslandsJumpWind()
+        {
+            if (_proceduralFloatingIslandsJumpWindClip != null)
+                return _proceduralFloatingIslandsJumpWindClip;
+
+            const float duration = 0.38f;
+            int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[sampleCount];
+            uint noiseState = 48392017u;
+            float filteredNoise = 0f;
+            float phase = 0f;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SampleRate;
+                float normalized = t / duration;
+                noiseState = noiseState * 1664525u + 1013904223u;
+                float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                filteredNoise = Mathf.Lerp(filteredNoise, noise, 0.16f);
+                float frequency = Mathf.Lerp(260f, 760f, normalized);
+                phase += 2f * Mathf.PI * frequency / SampleRate;
+                float envelope = Mathf.Sin(normalized * Mathf.PI);
+                float whoosh = filteredNoise * 0.72f + Mathf.Sin(phase) * 0.28f;
+                samples[i] = Mathf.Clamp(whoosh * envelope * 0.8f, -1f, 1f);
+            }
+
+            _proceduralFloatingIslandsJumpWindClip = AudioClip.Create(
+                "Floating_Islands_Jump_Wind", sampleCount, 1, SampleRate, false);
+            _proceduralFloatingIslandsJumpWindClip.SetData(samples, 0);
+            return _proceduralFloatingIslandsJumpWindClip;
         }
 
         private AudioClip GetProceduralAcidBubble()
@@ -460,6 +564,8 @@ namespace ColorFun.Maps
             if (_proceduralCyberImpactClip != null) Destroy(_proceduralCyberImpactClip);
             if (_proceduralWindGustClip != null) Destroy(_proceduralWindGustClip);
             if (_proceduralNeonPulseClip != null) Destroy(_proceduralNeonPulseClip);
+            if (_proceduralFloatingIslandsAmbientClip != null) Destroy(_proceduralFloatingIslandsAmbientClip);
+            if (_proceduralFloatingIslandsJumpWindClip != null) Destroy(_proceduralFloatingIslandsJumpWindClip);
         }
     }
 }

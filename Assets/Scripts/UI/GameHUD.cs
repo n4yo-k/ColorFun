@@ -36,6 +36,7 @@ namespace ColorFun.UI
         [SerializeField] private Text stateBannerText;
         [SerializeField] private Text safeColorText;
         [SerializeField] private Image safeColorIcon;
+        [SerializeField] private Image targetColorSwatch;
         [SerializeField] private Text timerText;
         [SerializeField] private Slider timerBar;
         [SerializeField] private Image timerBarFillImage;
@@ -415,38 +416,107 @@ namespace ColorFun.UI
             if (safeColorText != null)
             {
                 safeColorText.text = visual.displayName;
-                safeColorText.color = Color.white;
+                safeColorText.color = new Color(0.1f, 0.1f, 0.12f, 1f);
             }
 
             if (safeColorIcon != null)
             {
                 safeColorIcon.color = visual.uiColor;
             }
+
+            if (targetColorSwatch != null)
+            {
+                targetColorSwatch.color = visual.uiColor;
+            }
         }
 
         private void ConfigureRoundHudLayout()
         {
+            var jumbotron = GameObject.Find("Jumbotron_Scoreboard");
+            if (jumbotron != null) jumbotron.SetActive(false);
+
+            Transform parentCanvas = safeColorText != null ? safeColorText.transform.parent : transform;
+
+            GameObject topBar = GameObject.Find("ColorBlockTopBar");
+            if (topBar == null)
+            {
+                topBar = new GameObject("ColorBlockTopBar", typeof(RectTransform));
+                topBar.transform.SetParent(parentCanvas, false);
+            }
+            var barRect = topBar.GetComponent<RectTransform>();
+            SetTopCenterRect(barRect, new Vector2(0f, -45f), new Vector2(420f, 75f));
+
+            // a) CountdownBox (75x75, fondo oscuro, izquierda)
+            var countdownBox = topBar.transform.Find("CountdownBox")?.gameObject;
+            if (countdownBox == null)
+            {
+                countdownBox = new GameObject("CountdownBox", typeof(RectTransform), typeof(Image));
+                countdownBox.transform.SetParent(barRect, false);
+            }
+            var cbRect = countdownBox.GetComponent<RectTransform>();
+            cbRect.anchorMin = cbRect.anchorMax = cbRect.pivot = new Vector2(0.5f, 0.5f);
+            cbRect.anchoredPosition = new Vector2(-172.5f, 0f);
+            cbRect.sizeDelta = new Vector2(75f, 75f);
+            countdownBox.GetComponent<Image>().color = new Color(0.12f, 0.12f, 0.16f, 0.92f);
+
+            // b) ColorNameBox (250x75, fondo blanco semitransparente, centro)
+            var colorNameBox = topBar.transform.Find("ColorNameBox")?.gameObject;
+            if (colorNameBox == null)
+            {
+                colorNameBox = new GameObject("ColorNameBox", typeof(RectTransform), typeof(Image));
+                colorNameBox.transform.SetParent(barRect, false);
+            }
+            var cnbRect = colorNameBox.GetComponent<RectTransform>();
+            cnbRect.anchorMin = cnbRect.anchorMax = cnbRect.pivot = new Vector2(0.5f, 0.5f);
+            cnbRect.anchoredPosition = new Vector2(-10f, 0f);
+            cnbRect.sizeDelta = new Vector2(250f, 75f);
+            colorNameBox.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.85f);
+
+            // c) ColorSwatch (75x75, Image con Outline blanco, derecha)
+            var swatchObj = topBar.transform.Find("ColorSwatch")?.gameObject;
+            if (swatchObj == null)
+            {
+                swatchObj = new GameObject("ColorSwatch", typeof(RectTransform), typeof(Image), typeof(Outline));
+                swatchObj.transform.SetParent(barRect, false);
+            }
+            var swRect = swatchObj.GetComponent<RectTransform>();
+            swRect.anchorMin = swRect.anchorMax = swRect.pivot = new Vector2(0.5f, 0.5f);
+            swRect.anchoredPosition = new Vector2(152.5f, 0f);
+            swRect.sizeDelta = new Vector2(75f, 75f);
+            var outline = swatchObj.GetComponent<Outline>();
+            if (outline != null)
+            {
+                outline.effectColor = Color.white;
+                outline.effectDistance = new Vector2(3f, -3f);
+            }
+            targetColorSwatch = swatchObj.GetComponent<Image>();
+
             if (safeColorIcon != null)
             {
-                SetTopCenterRect(safeColorIcon.rectTransform, new Vector2(-128f, -20f),
-                    new Vector2(52f, 52f));
+                safeColorIcon.gameObject.SetActive(false);
             }
 
             if (safeColorText != null)
             {
-                SetTopCenterRect(safeColorText.rectTransform, new Vector2(45f, -18f),
-                    new Vector2(230f, 52f));
-                safeColorText.fontSize = 28;
+                safeColorText.transform.SetParent(cnbRect, false);
+                safeColorText.rectTransform.anchorMin = Vector2.zero;
+                safeColorText.rectTransform.anchorMax = Vector2.one;
+                safeColorText.rectTransform.offsetMin = new Vector2(10f, 4f);
+                safeColorText.rectTransform.offsetMax = new Vector2(-10f, -4f);
+                safeColorText.fontSize = 30;
                 safeColorText.fontStyle = FontStyle.Bold;
-                safeColorText.alignment = TextAnchor.MiddleLeft;
-                safeColorText.color = Color.white;
+                safeColorText.alignment = TextAnchor.MiddleCenter;
+                safeColorText.color = new Color(0.1f, 0.1f, 0.12f, 1f);
             }
 
             if (timerText != null)
             {
-                SetTopCenterRect(timerText.rectTransform, new Vector2(0f, -82f),
-                    new Vector2(160f, 94f));
-                timerText.fontSize = 78;
+                timerText.transform.SetParent(cbRect, false);
+                timerText.rectTransform.anchorMin = Vector2.zero;
+                timerText.rectTransform.anchorMax = Vector2.one;
+                timerText.rectTransform.offsetMin = Vector2.zero;
+                timerText.rectTransform.offsetMax = Vector2.zero;
+                timerText.fontSize = 38;
                 timerText.fontStyle = FontStyle.Bold;
                 timerText.alignment = TextAnchor.MiddleCenter;
                 timerText.color = Color.white;
@@ -454,8 +524,8 @@ namespace ColorFun.UI
 
             if (timerBar != null)
             {
-                SetTopCenterRect(timerBar.GetComponent<RectTransform>(), new Vector2(0f, -180f),
-                    new Vector2(300f, 12f));
+                SetTopCenterRect(timerBar.GetComponent<RectTransform>(), new Vector2(0f, -94f),
+                    new Vector2(420f, 10f));
             }
 
             if (stateBannerText != null)

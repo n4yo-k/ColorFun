@@ -8,9 +8,18 @@ namespace ColorFun.Player
     public class CameraFollowTarget : MonoBehaviour
     {
         [SerializeField] private Transform target;
-        [SerializeField] private Vector3 offset = new Vector3(0, 10f, -18f);
-        [SerializeField, Range(15f, 60f)] private float cameraPitch = 29f;
+        [SerializeField] private Vector3 offset = new Vector3(0f, 3.5f, -5.0f);
+        [SerializeField, Range(15f, 60f)] private float cameraPitch = 32f;
         [SerializeField] private float smoothSpeed = 6f;
+        [SerializeField] private float fieldOfView = 60f;
+
+        private void Awake()
+        {
+            if (TryGetComponent<Camera>(out var cam))
+            {
+                cam.fieldOfView = fieldOfView;
+            }
+        }
 
         public void SetTarget(Transform newTarget)
         {
@@ -19,16 +28,24 @@ namespace ColorFun.Player
 
         private void LateUpdate()
         {
-            if (target == null)
-            {
-                var player = FindAnyObjectByType<PlayerNetworkController>();
-                if (player != null) target = player.transform;
-                else return;
-            }
+            if (target == null || !target.gameObject.activeInHierarchy)
+{
+    target = null;
+    var players = FindObjectsByType<PlayerNetworkController>(FindObjectsSortMode.None);
+    foreach (var p in players)
+    {
+        if (p.Object != null && p.Object.HasInputAuthority)
+        {
+            target = p.transform;
+            break;
+        }
+    }
+    if (target == null) return;
+}
 
             Vector3 desiredPosition = target.position + offset;
             transform.position = Vector3.Lerp(transform.position, desiredPosition, smoothSpeed * Time.deltaTime);
-            transform.rotation = Quaternion.Euler(cameraPitch, 0f, 0f);
+            transform.LookAt(target.position + Vector3.up * 1.2f);
         }
     }
 }

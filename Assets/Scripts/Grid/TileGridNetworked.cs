@@ -22,7 +22,7 @@ namespace ColorFun.Grid
         [SerializeField] private TileController tilePrefab;
         [SerializeField] private Transform tilesParent;
         [SerializeField] private float tileSize = 4.2f;
-        [SerializeField] private float tileSpacing = 0.16f;
+        [SerializeField] private float tileSpacing = 0f;
 
         [Header("Color Palette & Warning Materials")]
         [SerializeField] private TileColorVisual[] colorPalette = new TileColorVisual[6];
@@ -144,6 +144,12 @@ namespace ColorFun.Grid
             {
                 if (parent.GetChild(i).TryGetComponent(out TileController existing))
                 {
+                    if (_tiles.Count >= MaxTiles)
+                    {
+                        if (Application.isPlaying) Destroy(existing.gameObject);
+                        else DestroyImmediate(existing.gameObject);
+                        continue;
+                    }
                     existing.Configure(i, colorPalette, collapseWarningMaterial, slimeOverrideMaterial);
                     _tiles.Add(existing);
                 }
@@ -183,24 +189,104 @@ namespace ColorFun.Grid
             PositionTilesAsHexGrid();
         }
 
+        [ContextMenu("Reordenar Hexágonos Ahora")]
+        public void ReorderHexagonsNow()
+        {
+            EnsureGridSpawned();
+            PositionTilesAsHexGrid();
+        }
+
+        private void Awake()
+        {
+            if (Application.isPlaying)
+            {
+                DisableDuplicateBoard("ArenaTiles");
+                DisableDuplicateBoard("DynamicHexArena");
+                EnsureGridSpawned();
+            }
+        }
+
+        private void DisableDuplicateBoard(string boardName)
+        {
+            GameObject other = GameObject.Find(boardName);
+            if (other != null && other != gameObject && !transform.IsChildOf(other.transform) && !other.transform.IsChildOf(transform))
+            {
+                other.SetActive(false);
+            }
+        }
+
         private void PositionTilesAsHexGrid()
         {
-            float radius = tileSize * 0.5f;
-            float horizontalStep = radius * Mathf.Sqrt(3f) + tileSpacing;
-            float verticalStep = radius * 1.5f + tileSpacing;
-            float rowOffsetCenter = (GridHeight / 2) / (float)GridHeight * 0.5f * horizontalStep;
+            if (_tiles.Count == 0) return;
+
+            const float overlapFactor = 0.96f;
+            float hexWidth = tileSize;
+            float hexDepth = tileSize;
+
+            // Medir tamaño real desde MeshFilter.sharedMesh.bounds.size * localScale
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                if (_tiles[i] == null) continue;
+                var mf = _tiles[i].GetComponentInChildren<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null)
+                {
+                    Vector3 meshSize = mf.sharedMesh.bounds.size;
+                    Vector3 scale = _tiles[i].transform.localScale;
+                    float w = meshSize.x * Mathf.Abs(scale.x);
+                    float d = meshSize.z * Mathf.Abs(scale.z);
+                    if (w > 0.01f && d > 0.01f)
+                    {
+                        hexWidth = w;
+                        hexDepth = d;
+                    }
+                    break;
+                }
+            }
+
+            bool isFlatTop = hexWidth > hexDepth * 1.05f;
+            float stepX = (isFlatTop ? hexWidth * 0.75f : hexWidth) * overlapFactor;
+            float stepZ = (isFlatTop ? hexDepth : hexDepth * 0.75f) * overlapFactor;
 
             for (int i = 0; i < _tiles.Count && i < MaxTiles; i++)
             {
                 TileController tile = _tiles[i];
                 if (tile == null) continue;
 
+                for (int c = 0; c < tile.transform.childCount; c++)
+                {
+                    Transform child = tile.transform.GetChild(c);
+                    string childName = child.name.ToLowerInvariant();
+                    if (childName.Contains("border") || childName.Contains("outline") || childName.Contains("rim"))
+                    {
+                        child.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        for (int gc = 0; gc < child.childCount; gc++)
+                        {
+                            Transform grandChild = child.GetChild(gc);
+                            string gcName = grandChild.name.ToLowerInvariant();
+                            if (gcName.Contains("border") || gcName.Contains("outline") || gcName.Contains("rim"))
+                            {
+                                grandChild.gameObject.SetActive(false);
+                            }
+                        }
+                    }
+                }
+
                 int x = i % GridWidth;
                 int z = i / GridWidth;
-                float localX = (x - (GridWidth - 1) * 0.5f) * horizontalStep
-                    + (z % 2) * horizontalStep * 0.5f
-                    - rowOffsetCenter;
-                float localZ = (z - (GridHeight - 1) * 0.5f) * verticalStep;
+                float localX = (x - (GridWidth - 1) * 0.5f) * stepX;
+                float localZ = (z - (GridHeight - 1) * 0.5f) * stepZ;
+
+                if (isFlatTop)
+                {
+                    if (x % 2 == 1) localZ += stepZ * 0.5f;
+                }
+                else
+                {
+                    if (z % 2 == 1) localX += stepX * 0.5f;
+                }
 
                 tile.transform.localPosition = new Vector3(localX, 0f, localZ);
                 tile.transform.localRotation = Quaternion.identity;

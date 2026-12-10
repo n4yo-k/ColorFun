@@ -98,10 +98,8 @@ namespace ColorFun.Maps
             }
         }
 
-        protected override void Update()
+        private void Update()
         {
-            base.Update();
-
             if (!enableMapHotkeys || !Application.isPlaying || !(Application.isEditor || Debug.isDebugBuild))
                 return;
 

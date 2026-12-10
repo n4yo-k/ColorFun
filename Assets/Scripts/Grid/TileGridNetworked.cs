@@ -33,8 +33,7 @@ namespace ColorFun.Grid
         [SerializeField, Range(8, 24)] private int minSafeTilesPerRound = 12;
         [SerializeField, Range(10, 28)] private int maxSafeTilesPerRound = 16;
 
-        // --- Estado Sincronizado en Red (Sintaxis Fusion 2 IL Weaver + fallback offline) ---
-#if FUSION_WEAVER || PHOTON_FUSION
+        // --- Networked tile state owned by Fusion 2 ---
         [Networked, Capacity(MaxTiles)]
         public NetworkArray<byte> TileColorIndices => default;
 
@@ -46,25 +45,6 @@ namespace ColorFun.Grid
 
         [Networked, Capacity(MaxTiles)]
         public NetworkArray<NetworkBool> TilePermanentInactiveStates => default;
-#else
-        private readonly NetworkArray<byte> _tileColorIndices = new NetworkArray<byte>(MaxTiles);
-        private readonly NetworkArray<NetworkBool> _tileActiveStates = new NetworkArray<NetworkBool>(MaxTiles);
-        private readonly NetworkArray<NetworkBool> _tileSlimeStates = new NetworkArray<NetworkBool>(MaxTiles);
-        private readonly NetworkArray<NetworkBool> _tilePermanentInactiveStates =
-            new NetworkArray<NetworkBool>(MaxTiles);
-
-        [Networked, Capacity(MaxTiles)]
-        public NetworkArray<byte> TileColorIndices => _tileColorIndices;
-
-        [Networked, Capacity(MaxTiles)]
-        public NetworkArray<NetworkBool> TileActiveStates => _tileActiveStates;
-
-        [Networked, Capacity(MaxTiles)]
-        public NetworkArray<NetworkBool> TileSlimeStates => _tileSlimeStates;
-
-        [Networked, Capacity(MaxTiles)]
-        public NetworkArray<NetworkBool> TilePermanentInactiveStates => _tilePermanentInactiveStates;
-#endif
 
         [Networked] public byte SafeColorIndex { get; set; }
         [Networked] public NetworkBool IsWarningActive { get; set; }
@@ -674,7 +654,7 @@ namespace ColorFun.Grid
 
         public bool IsPositionOnSlimedTile(Vector3 worldPos)
         {
-            if (Object == null || !Object.IsValid || TileSlimeStates == null) return false;
+            if (Object == null || !Object.IsValid) return false;
             TileController tile = GetTileAtPosition(worldPos);
             if (tile == null || tile.TileIndex < 0 || tile.TileIndex >= MaxTiles) return false;
             return TileSlimeStates[tile.TileIndex];

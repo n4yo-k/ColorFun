@@ -35,16 +35,8 @@ namespace ColorFun.Maps
         [Networked] public NetworkBool IsOverheatWarningActive { get; set; }
         [Networked] public TickTimer WarningTimer { get; set; }
 
-#if FUSION_WEAVER || PHOTON_FUSION
         [Networked, Capacity(TileGridNetworked.MaxTiles)]
         public NetworkArray<NetworkBool> OverheatedTileStates => default;
-#else
-        private readonly NetworkArray<NetworkBool> _overheatedTileStates =
-            new NetworkArray<NetworkBool>(TileGridNetworked.MaxTiles);
-
-        [Networked, Capacity(TileGridNetworked.MaxTiles)]
-        public NetworkArray<NetworkBool> OverheatedTileStates => _overheatedTileStates;
-#endif
 
         public static LavaMapMechanic Instance { get; private set; }
         public float ExposureDuration => exposureDuration;
@@ -132,10 +124,8 @@ namespace ColorFun.Maps
                 SyncWarningVisuals();
         }
 
-        protected override void Update()
+        private void Update()
         {
-            base.Update();
-
             MapThemeData theme = (MapManager.Instance ?? FindAnyObjectByType<MapManager>())?.CurrentTheme;
             if (magmaFloorRenderer == null || theme == null ||
                 theme.specialMechanic != MapMechanicType.Lava)

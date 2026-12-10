@@ -15,16 +15,8 @@ namespace ColorFun.Maps
 
         [Networked] public NetworkBool IsAcidMapActive { get; set; }
 
-#if FUSION_WEAVER || PHOTON_FUSION
         [Networked, Capacity(TileGridNetworked.MaxTiles)]
         public NetworkArray<NetworkBool> AcidTileStates => default;
-#else
-        private readonly NetworkArray<NetworkBool> _acidTileStates =
-            new NetworkArray<NetworkBool>(TileGridNetworked.MaxTiles);
-
-        [Networked, Capacity(TileGridNetworked.MaxTiles)]
-        public NetworkArray<NetworkBool> AcidTileStates => _acidTileStates;
-#endif
 
         public const float MovementSpeedMultiplier = 0.55f;
         public static AcidMapMechanic Instance { get; private set; }

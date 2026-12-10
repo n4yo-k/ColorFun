@@ -26,16 +26,8 @@ namespace ColorFun.Maps
             new Color(1f, 0.08f, 0.85f, 1f) * 2f;
 
         [Networked] public NetworkBool IsTrampolineMapActive { get; set; }
-#if FUSION_WEAVER || PHOTON_FUSION
         [Networked, Capacity(TileGridNetworked.MaxTiles)]
         public NetworkArray<NetworkBool> TrampolineTileStates => default;
-#else
-        private readonly NetworkArray<NetworkBool> _trampolineTileStates =
-            new NetworkArray<NetworkBool>(TileGridNetworked.MaxTiles);
-
-        [Networked, Capacity(TileGridNetworked.MaxTiles)]
-        public NetworkArray<NetworkBool> TrampolineTileStates => _trampolineTileStates;
-#endif
 
         public static TrampolineMapMechanic Instance { get; private set; }
         public float GravityMultiplier => gravityMultiplier;

@@ -65,7 +65,6 @@ namespace ColorFun.Networking
 
         public const int MaxPlayers = 8;
 
-#if FUSION_WEAVER || PHOTON_FUSION
         [Networked, Capacity(MaxPlayers)]
         public NetworkArray<PlayerRef> ConnectedPlayers => default;
 
@@ -74,20 +73,6 @@ namespace ColorFun.Networking
 
         [Networked, Capacity(MaxPlayers)]
         public NetworkArray<NetworkBool> PlayerAliveStates => default;
-#else
-        private readonly NetworkArray<PlayerRef> _connectedPlayers = new NetworkArray<PlayerRef>(MaxPlayers);
-        private readonly NetworkArray<NetworkBool> _playerReadyStates = new NetworkArray<NetworkBool>(MaxPlayers);
-        private readonly NetworkArray<NetworkBool> _playerAliveStates = new NetworkArray<NetworkBool>(MaxPlayers);
-
-        [Networked, Capacity(MaxPlayers)]
-        public NetworkArray<PlayerRef> ConnectedPlayers => _connectedPlayers;
-
-        [Networked, Capacity(MaxPlayers)]
-        public NetworkArray<NetworkBool> PlayerReadyStates => _playerReadyStates;
-
-        [Networked, Capacity(MaxPlayers)]
-        public NetworkArray<NetworkBool> PlayerAliveStates => _playerAliveStates;
-#endif
 
         public event Action<MatchState> OnMatchStateChanged;
         public event Action<BiomeType> OnBiomeChanged;

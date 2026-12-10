@@ -39,15 +39,8 @@ namespace ColorFun.Maps
         [Networked] private int CycleCounter { get; set; }
         [Networked] private TickTimer PhaseTimer { get; set; }
 
-#if FUSION_WEAVER || PHOTON_FUSION
         [Networked, Capacity(BeamCount * 2)]
         public NetworkArray<int> BeamTileIndices => default;
-#else
-        private readonly NetworkArray<int> _beamTileIndices = new NetworkArray<int>(BeamCount * 2);
-
-        [Networked, Capacity(BeamCount * 2)]
-        public NetworkArray<int> BeamTileIndices => _beamTileIndices;
-#endif
 
         public static ElectricMapMechanic Instance { get; private set; }
 

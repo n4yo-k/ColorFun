@@ -13,6 +13,7 @@ namespace ColorFun.Networking
         public const int ButtonUsePowerUp = 2;
         public const int ButtonVerticalUp = 3;
         public const int ButtonVerticalDown = 4;
+        public const int ButtonDash = 5;
 
         public Vector2 Movement;
         public NetworkButtons Buttons;
@@ -22,5 +23,6 @@ namespace ColorFun.Networking
         public bool IsUsePowerUpHeld => Buttons.IsSet(ButtonUsePowerUp);
         public bool IsVerticalUpHeld => Buttons.IsSet(ButtonVerticalUp);
         public bool IsVerticalDownHeld => Buttons.IsSet(ButtonVerticalDown);
+        public bool IsDashHeld => Buttons.IsSet(ButtonDash);
     }
 }

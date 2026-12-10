@@ -43,9 +43,9 @@ namespace ColorFun.Networking
         [Header("MVP Timing (Segundos)")]
         [SerializeField] private float telegraphingDuration = 1.5f;
         [SerializeField] private float scrambleDuration = 5.0f;
-        [SerializeField] private float preCollapseWarningDuration = 0f;
-        [SerializeField] private float collapseFallDuration = 3.0f;
-        [SerializeField] private float postCollapseRecoveryDuration = 0f;
+        [SerializeField] private float preCollapseWarningDuration = 0.8f;
+        [SerializeField] private float collapseFallDuration = 0.8f;
+        [SerializeField] private float postCollapseRecoveryDuration = 1.5f;
 
         [Header("Lobby Rules")]
         [SerializeField] private int minPlayersToStart = 2;

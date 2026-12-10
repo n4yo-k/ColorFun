@@ -1,5 +1,6 @@
 using Fusion;
 using UnityEngine;
+using ColorFun.Core;
 
 namespace ColorFun.Networking
 {
@@ -16,7 +17,7 @@ namespace ColorFun.Networking
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
         public void RPC_SelectCharacter(int index)
         {
-            SelectedCharacterIndex = index;
+            SelectedCharacterIndex = GameSessionConfig.NormalizeCharacterIndex(index);
         }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]

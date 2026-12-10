@@ -41,6 +41,7 @@ namespace ColorFun.UI
         [SerializeField] private Slider timerBar;
         [SerializeField] private Image timerBarFillImage;
         [SerializeField] private Text livingPlayersText;
+        [SerializeField] private Text dashCooldownText;
 
         [Header("Eliminated Lobby Panel")]
         [SerializeField] private GameObject eliminatedPanelRoot;
@@ -94,6 +95,10 @@ namespace ColorFun.UI
         private bool _eventsBound;
         private MatchState _lastVisibleState = (MatchState)byte.MaxValue;
         private readonly StringBuilder _lobbyBuilder = new StringBuilder(256);
+        private AudioClip _fallbackCollapseWarningSfx;
+        private AudioClip _fallbackCollapseFallSfx;
+        private Vector3 _stateBannerBaseScale = Vector3.one;
+        private Color _stateBannerBaseColor = Color.white;
 
         private void Awake()
         {
@@ -115,6 +120,8 @@ namespace ColorFun.UI
                 trollingMistCanvasGroup.alpha = 0f;
                 trollingMistCanvasGroup.gameObject.SetActive(false);
             }
+
+            EnsureCollapseAudioFeedback();
         }
 
         private void Start()
@@ -122,6 +129,7 @@ namespace ColorFun.UI
             BindSceneReferences();
             BindButtons();
             ConfigureRoundHudLayout();
+            EnsureDashCooldownText();
             EnsureEliminatedPanel();
             RefreshPanelVisibility();
         }
@@ -129,6 +137,8 @@ namespace ColorFun.UI
         private void OnDestroy()
         {
             UnbindEvents();
+            if (_fallbackCollapseWarningSfx != null) Destroy(_fallbackCollapseWarningSfx);
+            if (_fallbackCollapseFallSfx != null) Destroy(_fallbackCollapseFallSfx);
         }
 
         private void BindSceneReferences()
@@ -199,6 +209,7 @@ namespace ColorFun.UI
 
             ResolveLocalActors();
             UpdateEliminatedPanel();
+            UpdateDashCooldownHud();
             UpdateMatchHud();
         }
 
@@ -271,6 +282,20 @@ namespace ColorFun.UI
                         MatchState.Collapse => gameManager.IsPreCollapseWarning ? "¡TIEMBLA EL SUELO!" : "¡COLAPSO!",
                         _ => ""
                     };
+
+                bool collapseWarning = state == MatchState.Collapse && gameManager.IsPreCollapseWarning;
+                if (collapseWarning)
+                {
+                    float pulse = 1f + Mathf.Abs(Mathf.Sin(Time.time * 14f)) * 0.08f;
+                    stateBannerText.color = Color.Lerp(_stateBannerBaseColor, urgentTimerColor,
+                        0.35f + 0.35f * Mathf.Abs(Mathf.Sin(Time.time * 14f)));
+                    stateBannerText.rectTransform.localScale = _stateBannerBaseScale * pulse;
+                }
+                else
+                {
+                    stateBannerText.color = _stateBannerBaseColor;
+                    stateBannerText.rectTransform.localScale = _stateBannerBaseScale;
+                }
             }
 
             float remaining = gameManager.GetRemainingStateTime();
@@ -278,9 +303,11 @@ namespace ColorFun.UI
 
             if (timerText != null)
             {
-                timerText.text = state == MatchState.Scramble
+                timerText.text = state == MatchState.Telegraphing ||
+                                 state == MatchState.Scramble ||
+                                 state == MatchState.Collapse
                     ? Mathf.CeilToInt(remaining).ToString()
-                    : state == MatchState.Collapse ? "0" : "";
+                    : "";
             }
 
             if (timerBar != null)
@@ -535,6 +562,32 @@ namespace ColorFun.UI
                 stateBannerText.fontSize = 24;
                 stateBannerText.fontStyle = FontStyle.Bold;
                 stateBannerText.alignment = TextAnchor.MiddleCenter;
+                stateBannerText.color = Color.white;
+                _stateBannerBaseScale = stateBannerText.rectTransform.localScale;
+                _stateBannerBaseColor = stateBannerText.color;
+                stateBannerText.raycastTarget = false;
+            }
+
+            if (roundNumberText != null)
+            {
+                SetTopLeftRect(roundNumberText.rectTransform, new Vector2(26f, -22f),
+                    new Vector2(250f, 42f));
+                roundNumberText.alignment = TextAnchor.MiddleLeft;
+                roundNumberText.fontSize = 24;
+                roundNumberText.fontStyle = FontStyle.Bold;
+                roundNumberText.color = Color.white;
+                roundNumberText.raycastTarget = false;
+            }
+
+            if (livingPlayersText != null)
+            {
+                SetTopRightRect(livingPlayersText.rectTransform, new Vector2(-26f, -22f),
+                    new Vector2(280f, 42f));
+                livingPlayersText.alignment = TextAnchor.MiddleRight;
+                livingPlayersText.fontSize = 22;
+                livingPlayersText.fontStyle = FontStyle.Bold;
+                livingPlayersText.color = Color.white;
+                livingPlayersText.raycastTarget = false;
             }
         }
 
@@ -546,6 +599,107 @@ namespace ColorFun.UI
             rect.pivot = new Vector2(0.5f, 1f);
             rect.anchoredPosition = anchoredPosition;
             rect.sizeDelta = size;
+        }
+
+        private static void SetTopLeftRect(RectTransform rect, Vector2 anchoredPosition, Vector2 size)
+        {
+            if (rect == null) return;
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = anchoredPosition;
+            rect.sizeDelta = size;
+        }
+
+        private static void SetTopRightRect(RectTransform rect, Vector2 anchoredPosition, Vector2 size)
+        {
+            if (rect == null) return;
+            rect.anchorMin = new Vector2(1f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(1f, 1f);
+            rect.anchoredPosition = anchoredPosition;
+            rect.sizeDelta = size;
+        }
+
+        private void EnsureDashCooldownText()
+        {
+            if (dashCooldownText == null)
+            {
+                Canvas canvas = FindAnyObjectByType<Canvas>();
+                if (canvas == null) return;
+
+                GameObject textObject = new GameObject("DashCooldownText",
+                    typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+                textObject.transform.SetParent(canvas.transform, false);
+                dashCooldownText = textObject.GetComponent<Text>();
+            }
+
+            RectTransform rect = dashCooldownText.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = new Vector2(0f, 24f);
+            rect.sizeDelta = new Vector2(260f, 38f);
+            dashCooldownText.font = safeColorText != null && safeColorText.font != null
+                ? safeColorText.font
+                : Resources.GetBuiltinResource<Font>("Arial.ttf");
+            dashCooldownText.fontSize = 18;
+            dashCooldownText.fontStyle = FontStyle.Bold;
+            dashCooldownText.alignment = TextAnchor.MiddleCenter;
+            dashCooldownText.color = Color.white;
+            dashCooldownText.raycastTarget = false;
+            dashCooldownText.gameObject.SetActive(false);
+        }
+
+        private void UpdateDashCooldownHud()
+        {
+            if (dashCooldownText == null) return;
+
+            bool matchActive = gameManager != null &&
+                               (gameManager.CurrentState == MatchState.Telegraphing ||
+                                gameManager.CurrentState == MatchState.Scramble ||
+                                gameManager.CurrentState == MatchState.Collapse);
+            bool show = matchActive && _localPlayer != null && _localPlayer.IsAlive && !_localPlayer.IsInLobby;
+            dashCooldownText.gameObject.SetActive(show);
+            if (!show) return;
+
+            float remaining = _localPlayer.GetDashCooldownRemaining();
+            dashCooldownText.text = remaining > 0.05f
+                ? $"CTRL + DASH: {remaining:0.0}s"
+                : "CTRL + DASH: LISTO";
+        }
+
+        private void EnsureCollapseAudioFeedback()
+        {
+            if (sfxSource == null)
+            {
+                sfxSource = GetComponent<AudioSource>();
+                if (sfxSource == null) sfxSource = gameObject.AddComponent<AudioSource>();
+            }
+
+            sfxSource.playOnAwake = false;
+            sfxSource.spatialBlend = 0f;
+            if (collapseWarningSfx == null)
+                _fallbackCollapseWarningSfx = CreateWarningTone("CollapseWarning", 620f, 0.2f);
+            if (collapseFallSfx == null)
+                _fallbackCollapseFallSfx = CreateWarningTone("CollapseFall", 390f, 0.28f);
+        }
+
+        private static AudioClip CreateWarningTone(string clipName, float frequency, float duration)
+        {
+            const int sampleRate = 22050;
+            int sampleCount = Mathf.CeilToInt(sampleRate * duration);
+            float[] samples = new float[sampleCount];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float fadeIn = Mathf.Clamp01(i / (sampleRate * 0.015f));
+                float fadeOut = Mathf.Clamp01((samples.Length - i) / (sampleRate * 0.04f));
+                float envelope = Mathf.Min(fadeIn, fadeOut);
+                samples[i] = Mathf.Sin(2f * Mathf.PI * frequency * i / sampleRate) * envelope * 0.22f;
+            }
+
+            AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         private void EnsureEliminatedPanel()
@@ -622,8 +776,8 @@ namespace ColorFun.UI
                 eliminatedPanelRoot.SetActive(show);
         }
 
-        private void HandleCollapseWarning() => PlaySfx(collapseWarningSfx);
-        private void HandleCollapseFall() => PlaySfx(collapseFallSfx);
+        private void HandleCollapseWarning() => PlaySfx(collapseWarningSfx ?? _fallbackCollapseWarningSfx);
+        private void HandleCollapseFall() => PlaySfx(collapseFallSfx ?? _fallbackCollapseFallSfx);
 
         private void HandleWinnerDeclared(PlayerRef winner, string winnerDisplayName)
         {

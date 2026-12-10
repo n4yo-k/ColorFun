@@ -9,13 +9,14 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using ColorFun.Core;
 using ColorFun.Networking;
+using ColorFun.Player;
 using ColorFun.UI;
 
 namespace ColorFun.Editor
 {
     public static class ColorFunFlowSetupEditor
     {
-        private const string CharactersFbxDir = "Assets/3dDesign/Characters/CharactersFBX";
+        private const string CharactersDir = "Assets/3dDesign/Characters";
         private const string AnimationsDir = "Assets/3dDesign/Characters";
         private const string PrefabsDir = "Assets/Prefabs/Characters";
         private const string NetPrefabsDir = "Assets/Prefabs/Networking";
@@ -40,6 +41,25 @@ namespace ColorFun.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Setup complete!");
+        }
+
+        [MenuItem("ColorFun/Setup Current Characters & Gameplay")]
+        public static void SetupCurrentCharactersAndGameplay()
+        {
+            EnsureDir("Assets/Prefabs");
+            EnsureDir(PrefabsDir);
+            EnsureDir(NetPrefabsDir);
+
+            var controller = CreateAnimatorController();
+            var charPrefabs = CreateCharacterPrefabs(controller);
+            var netPlayerPrefab = CreateNetworkPlayerPrefab();
+
+            CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
+            SetupSampleScene(charPrefabs);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[ColorFunFlowSetupEditor] Current character and gameplay setup complete!");
         }
 
         private static void EnsureDir(string path)
@@ -68,6 +88,10 @@ namespace ColorFun.Editor
             var runClip = LoadFirstClip($"{AnimationsDir}/Standard Run.fbx");
             var punchClip = LoadFirstClip($"{AnimationsDir}/Cross Punch.fbx");
 
+            EnsureAnimatorParameter(controller, "Speed", AnimatorControllerParameterType.Float);
+            EnsureAnimatorParameter(controller, "Grounded", AnimatorControllerParameterType.Bool);
+            EnsureAnimatorParameter(controller, "VerticalSpeed", AnimatorControllerParameterType.Float);
+
             var idleState = rootStateMachine.AddState("Idle");
             idleState.motion = idleClip;
             rootStateMachine.defaultState = idleState;
@@ -76,6 +100,16 @@ namespace ColorFun.Editor
             {
                 var runState = rootStateMachine.AddState("Run");
                 runState.motion = runClip;
+
+                AnimatorStateTransition startRunning = idleState.AddTransition(runState);
+                startRunning.hasExitTime = false;
+                startRunning.duration = 0.12f;
+                startRunning.AddCondition(AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+                AnimatorStateTransition stopRunning = runState.AddTransition(idleState);
+                stopRunning.hasExitTime = false;
+                stopRunning.duration = 0.16f;
+                stopRunning.AddCondition(AnimatorConditionMode.Less, 0.1f, "Speed");
             }
 
             if (punchClip != null)
@@ -86,6 +120,17 @@ namespace ColorFun.Editor
 
             EditorUtility.SetDirty(controller);
             return controller;
+        }
+
+        private static void EnsureAnimatorParameter(AnimatorController controller, string name,
+            AnimatorControllerParameterType type)
+        {
+            foreach (AnimatorControllerParameter parameter in controller.parameters)
+            {
+                if (parameter.name == name) return;
+            }
+
+            controller.AddParameter(name, type);
         }
 
         private static AnimationClip LoadFirstClip(string fbxPath)
@@ -102,7 +147,7 @@ namespace ColorFun.Editor
             for (int i = 0; i < names.Length; i++)
             {
                 string charName = names[i];
-                string fbxPath = $"{CharactersFbxDir}/{charName}.fbx";
+                string fbxPath = $"{CharactersDir}/{charName}/{charName}.fbx";
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
                 if (fbx == null)
                 {
@@ -117,8 +162,12 @@ namespace ColorFun.Editor
                 if (animator == null) animator = instance.AddComponent<Animator>();
                 animator.runtimeAnimatorController = controller;
 
+                if (instance.GetComponent<CharacterController>() == null)
+                    instance.AddComponent<CharacterController>();
                 if (instance.GetComponent<NetworkObject>() == null)
                     instance.AddComponent<NetworkObject>();
+                if (instance.GetComponent<PlayerNetworkController>() == null)
+                    instance.AddComponent<PlayerNetworkController>();
 
                 AssignTexturesIfAny(instance, charName);
 
@@ -132,7 +181,7 @@ namespace ColorFun.Editor
 
         private static void AssignTexturesIfAny(GameObject instance, string charName)
         {
-            string texFolder = $"{CharactersFbxDir}/textures/{charName}";
+            string texFolder = $"{CharactersDir}/{charName}/textures";
             if (!AssetDatabase.IsValidFolder(texFolder)) return;
 
             var texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { texFolder });

@@ -15,6 +15,7 @@ namespace ColorFun.Networking
         private bool _queuedJump;
         private bool _queuedTackle;
         private bool _queuedUsePowerUp;
+        private bool _queuedDash;
 
         private void Awake()
         {
@@ -27,6 +28,7 @@ namespace ColorFun.Networking
             if (UnifiedInput.GetKeyDown(KeyCode.Space)) _queuedJump = true;
             if (UnifiedInput.GetKeyDown(KeyCode.F) || UnifiedInput.GetKeyDown(KeyCode.Mouse0)) _queuedTackle = true;
             if (UnifiedInput.GetKeyDown(KeyCode.E) || UnifiedInput.GetKeyDown(KeyCode.Mouse1)) _queuedUsePowerUp = true;
+            if (UnifiedInput.GetKeyDown(KeyCode.LeftControl)) _queuedDash = true;
         }
 
         public void OnInput(NetworkRunner runner, NetworkInput input)
@@ -41,10 +43,13 @@ namespace ColorFun.Networking
             data.Buttons.Set(NetworkInputData.ButtonUsePowerUp, _queuedUsePowerUp);
             data.Buttons.Set(NetworkInputData.ButtonVerticalUp, UnifiedInput.GetKey(KeyCode.Space));
             data.Buttons.Set(NetworkInputData.ButtonVerticalDown, UnifiedInput.GetKey(KeyCode.LeftShift) || UnifiedInput.GetKey(KeyCode.C));
+            data.Buttons.Set(NetworkInputData.ButtonDash,
+                _queuedDash || UnifiedInput.GetKey(KeyCode.LeftControl));
 
             _queuedJump = false;
             _queuedTackle = false;
             _queuedUsePowerUp = false;
+            _queuedDash = false;
 
             input.Set(data);
         }

@@ -23,6 +23,13 @@ namespace ColorFun.Player
         [SerializeField] private float baseMoveSpeed = 8.0f;
         [SerializeField] private float slimeSpeedMultiplier = 0.2f; // -80% de velocidad sobre Slime
 
+        [Header("Jump & Dash")]
+        [SerializeField, Min(0f)] private float coyoteTime = 0.12f;
+        [SerializeField, Min(0f)] private float jumpBufferTime = 0.12f;
+        [SerializeField, Min(0f)] private float dashCooldown = 1.1f;
+        [SerializeField, Min(0.01f)] private float dashDuration = 0.16f;
+        [SerializeField, Min(1f)] private float dashSpeedMultiplier = 1.6f;
+
         [Header("Melee Tackle (Cooldown 3s + Lag Compensation)")]
         [SerializeField] private float tackleCooldown = 3.0f;
         [SerializeField] private float tackleRange = 2.2f;
@@ -51,6 +58,8 @@ namespace ColorFun.Player
         [SerializeField] private Animator characterAnimator;
 
         private static readonly int SpeedAnimHash = Animator.StringToHash("Speed");
+        private static readonly int GroundedAnimHash = Animator.StringToHash("Grounded");
+        private static readonly int VerticalSpeedAnimHash = Animator.StringToHash("VerticalSpeed");
 
         // --- Estado Sincronizado en Red ---
         [Networked] public NetworkBool IsAlive { get; set; } = true;
@@ -76,6 +85,13 @@ namespace ColorFun.Player
         [Networked] private NetworkBool HasBurnedOnOverheatTile { get; set; }
         [Networked] private int LavaBurnCounter { get; set; }
         [Networked] private float NetworkedSpeed { get; set; }
+        [Networked] private TickTimer CoyoteTimer { get; set; }
+        [Networked] private TickTimer JumpBufferTimer { get; set; }
+        [Networked] public TickTimer DashCooldownTimer { get; set; }
+        [Networked] private TickTimer DashDurationTimer { get; set; }
+        [Networked] private Vector3 DashDirection { get; set; }
+        [Networked] private NetworkBool JumpInputWasHeld { get; set; }
+        [Networked] private NetworkBool DashInputWasHeld { get; set; }
 
         // Eventos locales para Audio / VFX / HUD
         public event Action OnTacklePerformed;
@@ -91,6 +107,10 @@ namespace ColorFun.Player
         private GhostNetworkController _activeGhost;
         private readonly List<LagCompensatedHit> _lagHits = new List<LagCompensatedHit>(16);
         private float _baseGravity;
+        private bool _hasSpeedParameter;
+        private bool _hasGroundedParameter;
+        private bool _hasVerticalSpeedParameter;
+        private int _lastAnimatorStateHash;
         private int _lastPlayedLavaBurnCounter;
         private int _lastPlayedIceJumpCounter;
         private int _lastPlayedAcidStepCounter;
@@ -107,6 +127,7 @@ namespace ColorFun.Player
             {
                 characterAnimator = GetComponentInChildren<Animator>();
             }
+            CacheAnimatorParameters();
         }
 
         public override void Spawned()
@@ -196,48 +217,75 @@ namespace ColorFun.Player
                     ? baseMoveSpeed * AcidMapMechanic.MovementSpeedMultiplier
                     : baseMoveSpeed;
 
-            // 4. Leer input de red
-            if (GetInput(out NetworkInputData input))
+            // 4. Leer input de red y mantener ventanas de salto/dash en estado sincronizado.
+            bool hasInput = GetInput(out NetworkInputData input);
+            bool jumpHeld = hasInput && input.IsJumpHeld;
+            bool dashHeld = hasInput && input.IsDashHeld;
+            bool jumpPressed = jumpHeld && !JumpInputWasHeld;
+            bool dashPressed = dashHeld && !DashInputWasHeld;
+            JumpInputWasHeld = jumpHeld;
+            DashInputWasHeld = dashHeld;
+
+            if (_ncc.Grounded)
+                CoyoteTimer = TickTimer.CreateFromSeconds(Runner, coyoteTime);
+            if (jumpPressed)
+                JumpBufferTimer = TickTimer.CreateFromSeconds(Runner, jumpBufferTime);
+
+            bool inHitstun = !KnockbackHitstunTimer.ExpiredOrNotRunning(Runner);
+            Vector3 moveDir = hasInput && !inHitstun
+                ? new Vector3(input.Movement.x, 0f, input.Movement.y)
+                : Vector3.zero;
+
+            if (dashPressed && canUseCombat && !inHitstun &&
+                DashCooldownTimer.ExpiredOrNotRunning(Runner))
             {
-                bool inHitstun = !KnockbackHitstunTimer.ExpiredOrNotRunning(Runner);
-                Vector3 moveDir = inHitstun ? Vector3.zero : new Vector3(input.Movement.x, 0f, input.Movement.y);
+                DashDirection = moveDir.sqrMagnitude > 0.001f
+                    ? moveDir.normalized
+                    : transform.forward;
+                DashCooldownTimer = TickTimer.CreateFromSeconds(Runner, dashCooldown);
+                DashDurationTimer = TickTimer.CreateFromSeconds(Runner, dashDuration);
+            }
 
-                if (input.IsJumpHeld && !inHitstun)
+            bool canJump = _ncc.Grounded || !CoyoteTimer.ExpiredOrNotRunning(Runner);
+            if (!inHitstun && canJump && !JumpBufferTimer.ExpiredOrNotRunning(Runner))
+            {
+                bool wasGrounded = _ncc.Grounded;
+                _ncc.Jump(ignoreGrounded: true);
+                JumpBufferTimer = TickTimer.None;
+                CoyoteTimer = TickTimer.None;
+
+                if (Object.HasStateAuthority && wasGrounded &&
+                    IceMapMechanic.Instance != null &&
+                    IceMapMechanic.Instance.IsIceMapActive)
                 {
-                    bool wasGrounded = _ncc.Grounded;
-                    _ncc.Jump();
-                    if (Object.HasStateAuthority && wasGrounded &&
-                        IceMapMechanic.Instance != null &&
-                        IceMapMechanic.Instance.IsIceMapActive)
-                    {
-                        IceJumpCounter++;
-                    }
-                    if (Object.HasStateAuthority && wasGrounded &&
-                        FloatingIslandsMechanic.Instance != null &&
-                        FloatingIslandsMechanic.Instance.IsFloatingIslandsActive)
-                    {
-                        FloatingIslandsJumpCounter++;
-                    }
+                    IceJumpCounter++;
                 }
-
-                _ncc.Move(moveDir);
-
-                if (canUseCombat && Object.HasStateAuthority)
+                if (Object.HasStateAuthority && wasGrounded &&
+                    FloatingIslandsMechanic.Instance != null &&
+                    FloatingIslandsMechanic.Instance.IsFloatingIslandsActive)
                 {
-                    if (input.IsTackleHeld && TackleCooldownTimer.ExpiredOrNotRunning(Runner))
-                    {
-                        ExecuteMeleeTackle();
-                    }
-
-                    if (input.IsUsePowerUpHeld && EquippedPowerUp != PowerUpType.None && PowerUpCharges > 0)
-                    {
-                        ExecuteEquippedPowerUp();
-                    }
+                    FloatingIslandsJumpCounter++;
                 }
             }
-            else
+
+            bool dashActive = !inHitstun && !DashDurationTimer.ExpiredOrNotRunning(Runner);
+            float originalMaxSpeed = _ncc.maxSpeed;
+            if (dashActive)
             {
-                _ncc.Move(Vector3.zero);
+                moveDir = DashDirection;
+                _ncc.maxSpeed = originalMaxSpeed * dashSpeedMultiplier;
+            }
+
+            _ncc.Move(moveDir);
+            _ncc.maxSpeed = originalMaxSpeed;
+
+            if (hasInput && canUseCombat && Object.HasStateAuthority)
+            {
+                if (input.IsTackleHeld && TackleCooldownTimer.ExpiredOrNotRunning(Runner))
+                    ExecuteMeleeTackle();
+
+                if (input.IsUsePowerUpHeld && EquippedPowerUp != PowerUpType.None && PowerUpCharges > 0)
+                    ExecuteEquippedPowerUp();
             }
 
             ApplyWindStormForce();
@@ -506,6 +554,7 @@ namespace ColorFun.Player
             ResetLavaExposure();
             ResetAcidTracking();
             ResetTrampolineTracking();
+            ResetJumpAndDashState();
             IsAlive = false;
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
@@ -561,6 +610,7 @@ namespace ColorFun.Player
             TackleCooldownTimer = TickTimer.None;
             KnockbackHitstunTimer = TickTimer.None;
             CyberSweeperHitCooldownTimer = TickTimer.None;
+            ResetJumpAndDashState();
             _ncc.Velocity = Vector3.zero;
             _ncc.Teleport(position, Quaternion.identity);
             ApplyAliveVisualState(IsAlive);
@@ -586,6 +636,7 @@ namespace ColorFun.Player
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
                 CyberSweeperHitCooldownTimer = TickTimer.None;
+                ResetJumpAndDashState();
 
                 LobbyAndRespawnManager lobbyManager = FindAnyObjectByType<LobbyAndRespawnManager>();
                 Vector3 spawnPos = returnToLobby && lobbyManager != null
@@ -813,7 +864,69 @@ namespace ColorFun.Player
             if (characterAnimator == null) return;
 
             float horizontalSpeed = (IsAlive || IsInLobby) ? NetworkedSpeed : 0f;
-            characterAnimator.SetFloat(SpeedAnimHash, horizontalSpeed);
+            if (_hasSpeedParameter)
+                characterAnimator.SetFloat(SpeedAnimHash, horizontalSpeed);
+
+            bool grounded = _ncc != null && _ncc.Grounded;
+            float verticalSpeed = _ncc != null ? _ncc.Velocity.y : 0f;
+            if (_hasGroundedParameter)
+                characterAnimator.SetBool(GroundedAnimHash, grounded);
+            if (_hasVerticalSpeedParameter)
+                characterAnimator.SetFloat(VerticalSpeedAnimHash, verticalSpeed);
+
+            string stateName = ResolveAnimatorState(grounded, verticalSpeed, horizontalSpeed);
+            if (string.IsNullOrEmpty(stateName)) return;
+
+            int stateHash = Animator.StringToHash(stateName);
+            if (stateHash == _lastAnimatorStateHash) return;
+            characterAnimator.CrossFadeInFixedTime(stateHash, 0.12f, 0);
+            _lastAnimatorStateHash = stateHash;
+        }
+
+        private void CacheAnimatorParameters()
+        {
+            if (characterAnimator == null) return;
+
+            AnimatorControllerParameter[] parameters = characterAnimator.parameters;
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (parameters[i].nameHash == SpeedAnimHash)
+                    _hasSpeedParameter = parameters[i].type == AnimatorControllerParameterType.Float;
+                else if (parameters[i].nameHash == GroundedAnimHash)
+                    _hasGroundedParameter = parameters[i].type == AnimatorControllerParameterType.Bool;
+                else if (parameters[i].nameHash == VerticalSpeedAnimHash)
+                    _hasVerticalSpeedParameter = parameters[i].type == AnimatorControllerParameterType.Float;
+            }
+        }
+
+        private string ResolveAnimatorState(bool grounded, float verticalSpeed, float horizontalSpeed)
+        {
+            if (!grounded)
+            {
+                string airborneState = verticalSpeed > 0.1f ? "Jump" : "Fall";
+                if (characterAnimator.HasState(0, Animator.StringToHash(airborneState)))
+                    return airborneState;
+
+                airborneState = verticalSpeed > 0.1f ? "Jumping" : "Falling";
+                if (characterAnimator.HasState(0, Animator.StringToHash(airborneState)))
+                    return airborneState;
+            }
+
+            string locomotionState = horizontalSpeed > 0.1f ? "Run" : "Idle";
+            return characterAnimator.HasState(0, Animator.StringToHash(locomotionState))
+                ? locomotionState
+                : null;
+        }
+
+        private void ResetJumpAndDashState()
+        {
+            CoyoteTimer = TickTimer.None;
+            JumpBufferTimer = TickTimer.None;
+            DashCooldownTimer = TickTimer.None;
+            DashDurationTimer = TickTimer.None;
+            DashDirection = Vector3.zero;
+            JumpInputWasHeld = false;
+            DashInputWasHeld = false;
         }
 
         private void ApplyAliveVisualState(bool alive)
@@ -829,6 +942,12 @@ namespace ColorFun.Player
         {
             if (Runner == null || !TackleCooldownTimer.IsRunning) return 0f;
             return TackleCooldownTimer.RemainingTime(Runner) ?? 0f;
+        }
+
+        public float GetDashCooldownRemaining()
+        {
+            if (Runner == null || !DashCooldownTimer.IsRunning) return 0f;
+            return DashCooldownTimer.RemainingTime(Runner) ?? 0f;
         }
 
         #endregion

@@ -34,6 +34,7 @@ namespace ColorFun.UI
 
         private GameObject _currentPreview;
         private GameObject _previewPlatform;
+        private GameObject[] _currentCharacterPrefabs;
         private readonly List<Material> _previewMaterials = new List<Material>();
         private Text _selectedMapLabel;
 
@@ -46,6 +47,8 @@ namespace ColorFun.UI
             if (characterButtons == null)
                 characterButtons = new Button[0];
 
+            BuildCharacterRoster();
+            ConfigureCharacterButtons();
             ConfigurePreviewStage();
             ConfigureLobbyLayout();
             ConfigureMapSelection();
@@ -73,8 +76,11 @@ namespace ColorFun.UI
                 readyStartButton.onClick.AddListener(() => ShowFusionUnavailable());
             }
 
-            int lastCharacterIndex = characterPrefabs != null ? characterPrefabs.Length - 1 : 0;
-            SelectCharacter(Mathf.Clamp(GameSessionConfig.SelectedCharacterIndex, 0, Mathf.Max(0, lastCharacterIndex)));
+            int defaultCharacterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
+            if (defaultCharacterIndex >= 0)
+                SelectCharacter(defaultCharacterIndex);
+            else
+                Debug.LogError("[CharacterSelectController] Asigna al menos un prefab vigente (Aqua, Denia, Mel o PR).", this);
 
             if (isMultiplayer)
                 ShowFusionUnavailable();
@@ -91,23 +97,20 @@ namespace ColorFun.UI
 
         public void SelectCharacter(int index)
         {
-            if (characterPrefabs == null || index < 0 || index >= characterPrefabs.Length)
-                return;
-
-            if (characterPrefabs[index] == null)
+            int resolvedIndex = ResolveAvailableCharacterIndex(index);
+            if (resolvedIndex < 0)
             {
-                Debug.LogError($"No hay prefab asignado para el personaje {index}.", this);
                 return;
             }
 
-            GameSessionConfig.SelectedCharacterIndex = index;
+            GameSessionConfig.SelectedCharacterIndex = resolvedIndex;
 
             if (_currentPreview != null)
                 Destroy(_currentPreview);
 
             if (previewSpawnPoint != null)
             {
-                _currentPreview = Instantiate(characterPrefabs[index],
+                _currentPreview = Instantiate(_currentCharacterPrefabs[resolvedIndex],
                     previewSpawnPoint.position, previewSpawnPoint.rotation);
 
                 NetworkObjectCleanup.RemovePreviewNetworkObject(_currentPreview);
@@ -115,9 +118,7 @@ namespace ColorFun.UI
                 PlayIdle(animator);
             }
 
-            string characterName = index < GameSessionConfig.CharacterNames.Length
-                ? GameSessionConfig.CharacterNames[index]
-                : characterPrefabs[index].name;
+            string characterName = GameSessionConfig.CharacterNames[resolvedIndex];
             if (selectedCharacterText != null)
                 selectedCharacterText.text = $"{characterName}  ·  SELECCIONADO";
 
@@ -126,10 +127,93 @@ namespace ColorFun.UI
                 if (characterButtons[i] == null) continue;
                 Image image = characterButtons[i].targetGraphic as Image;
                 if (image != null)
-                    image.color = i == index
+                    image.color = i == resolvedIndex
                         ? new Color(0.12f, 0.72f, 0.88f, 1f)
-                        : new Color(0.16f, 0.22f, 0.34f, 0.92f);
+                        : _currentCharacterPrefabs[i] != null
+                            ? new Color(0.16f, 0.22f, 0.34f, 0.92f)
+                            : new Color(0.12f, 0.14f, 0.2f, 0.72f);
             }
+        }
+
+        private void BuildCharacterRoster()
+        {
+            _currentCharacterPrefabs = new GameObject[GameSessionConfig.CharacterNames.Length];
+            if (characterPrefabs != null)
+            {
+                for (int i = 0; i < characterPrefabs.Length; i++)
+                {
+                    GameObject prefab = characterPrefabs[i];
+                    if (prefab == null) continue;
+
+                    int characterIndex = GameSessionConfig.FindCharacterIndex(prefab.name);
+                    if (characterIndex >= 0 && _currentCharacterPrefabs[characterIndex] == null)
+                        _currentCharacterPrefabs[characterIndex] = prefab;
+                }
+            }
+
+            for (int i = 0; i < _currentCharacterPrefabs.Length; i++)
+            {
+                if (_currentCharacterPrefabs[i] == null)
+                    Debug.LogWarning($"Falta asignar el prefab de {GameSessionConfig.CharacterNames[i]} en CharacterSelectController.", this);
+            }
+        }
+
+        private void ConfigureCharacterButtons()
+        {
+            var activeButtons = new List<Button>();
+            for (int i = 0; characterButtons != null && i < characterButtons.Length; i++)
+            {
+                if (characterButtons[i] != null && activeButtons.Count < GameSessionConfig.CharacterNames.Length)
+                    activeButtons.Add(characterButtons[i]);
+                else if (characterButtons[i] != null)
+                    characterButtons[i].gameObject.SetActive(false);
+            }
+            characterButtons = activeButtons.ToArray();
+
+            for (int i = 0; i < characterButtons.Length; i++)
+            {
+                Button button = characterButtons[i];
+                button.gameObject.name = $"{GameSessionConfig.CharacterNames[i]}Btn";
+                button.interactable = _currentCharacterPrefabs[i] != null;
+
+                Text label = button.GetComponentInChildren<Text>(true);
+                if (label != null)
+                {
+                    label.text = GameSessionConfig.CharacterNames[i];
+                    label.raycastTarget = false;
+                }
+
+                Image image = button.targetGraphic as Image;
+                if (image != null)
+                {
+                    image.sprite = null;
+                    image.color = _currentCharacterPrefabs[i] != null
+                        ? new Color(0.16f, 0.22f, 0.34f, 0.92f)
+                        : new Color(0.12f, 0.14f, 0.2f, 0.72f);
+                    image.raycastTarget = true;
+                }
+            }
+        }
+
+        private int ResolveAvailableCharacterIndex(int requestedIndex)
+        {
+            if (_currentCharacterPrefabs == null || _currentCharacterPrefabs.Length == 0)
+                return -1;
+
+            int normalizedIndex = GameSessionConfig.NormalizeCharacterIndex(requestedIndex);
+            if (_currentCharacterPrefabs[normalizedIndex] != null)
+                return normalizedIndex;
+
+            int defaultIndex = GameSessionConfig.DefaultCharacterIndex;
+            if (_currentCharacterPrefabs[defaultIndex] != null)
+                return defaultIndex;
+
+            for (int i = 0; i < _currentCharacterPrefabs.Length; i++)
+            {
+                if (_currentCharacterPrefabs[i] != null) return i;
+            }
+
+            return -1;
         }
 
         private void ConfigurePreviewStage()
@@ -550,6 +634,14 @@ namespace ColorFun.UI
 
         private void OnSoloPlayClicked()
         {
+            int characterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
+            if (characterIndex < 0)
+            {
+                Debug.LogError("[CharacterSelectController] No hay prefabs vigentes asignados para iniciar Solo.", this);
+                return;
+            }
+
+            GameSessionConfig.SelectedCharacterIndex = characterIndex;
             GameSessionConfig.IsMultiplayer = false;
             SceneManager.LoadScene(sampleSceneBuildIndex);
         }
@@ -567,9 +659,18 @@ namespace ColorFun.UI
     {
         public static void RemovePreviewNetworkObject(GameObject preview)
         {
-            Fusion.NetworkObject networkObject = preview.GetComponent<Fusion.NetworkObject>();
-            if (networkObject != null)
-                Object.Destroy(networkObject);
+            Fusion.NetworkBehaviour[] networkBehaviours =
+                preview.GetComponentsInChildren<Fusion.NetworkBehaviour>(true);
+            for (int i = 0; i < networkBehaviours.Length; i++)
+                networkBehaviours[i].enabled = false;
+
+            Fusion.NetworkObject[] networkObjects =
+                preview.GetComponentsInChildren<Fusion.NetworkObject>(true);
+            for (int i = 0; i < networkObjects.Length; i++)
+            {
+                if (networkObjects[i] != null)
+                    Object.Destroy(networkObjects[i]);
+            }
         }
     }
 }

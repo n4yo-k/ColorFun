@@ -28815,83 +28815,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 36308816}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1001 &745891842
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 1201199878}
-    m_Modifications:
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalScale.x
-      value: 0.7118479
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalScale.y
-      value: 0.7118479
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalScale.z
-      value: 0.7118479
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 919132149155446097, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_Name
-      value: GiDoll_Visuals
-      objectReference: {fileID: 0}
-    - target: {fileID: 5866666021909216657, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_Controller
-      value: 
-      objectReference: {fileID: 9100000, guid: 5e235238d6c263348acc09bc369cb464, type: 2}
-    - target: {fileID: 5866666021909216657, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-      propertyPath: m_ApplyRootMotion
-      value: 0
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
 --- !u!1 &759254690
 GameObject:
   m_ObjectHideFlags: 0
@@ -37314,9 +37237,9 @@ MonoBehaviour:
   iceDeceleration: 3.2
   telegraphingDuration: 1.5
   scrambleDuration: 5
-  preCollapseWarningDuration: 0
-  collapseFallDuration: 3
-  postCollapseRecoveryDuration: 0
+  preCollapseWarningDuration: 0.8
+  collapseFallDuration: 0.8
+  postCollapseRecoveryDuration: 1.5
   minPlayersToStart: 2
   allowSoloStartForTesting: 1
   autoStartWhenAllReady: 1
@@ -43688,7 +43611,6 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1417946949}
-  - {fileID: 1650026897}
   m_Father: {fileID: 389016637}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1201199879
@@ -43743,9 +43665,9 @@ MonoBehaviour:
   fallDeathY: -3.2
   ghostPrefab:
     Prefab: {fileID: 188659140335649170, guid: 6da0080cf156b2d489330d9a2c18a2a3, type: 3}
-  liveVisualsRoot: {fileID: 1650026896}
+  liveVisualsRoot: {fileID: 0}
   hitboxCollider: {fileID: 1201199881}
-  characterAnimator: {fileID: 1650026898}
+  characterAnimator: {fileID: 0}
 --- !u!143 &1201199881
 CharacterController:
   m_ObjectHideFlags: 0
@@ -73074,21 +72996,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1630756408}
   m_Mesh: {fileID: 10208, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1650026896 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-  m_PrefabInstance: {fileID: 745891842}
-  m_PrefabAsset: {fileID: 0}
---- !u!4 &1650026897 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-  m_PrefabInstance: {fileID: 745891842}
-  m_PrefabAsset: {fileID: 0}
---- !u!95 &1650026898 stripped
-Animator:
-  m_CorrespondingSourceObject: {fileID: 5866666021909216657, guid: d3d6b75f7601ce94fad65cbd68f12126, type: 3}
-  m_PrefabInstance: {fileID: 745891842}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1653551524
 GameObject:
   m_ObjectHideFlags: 0
@@ -73408,10 +73315,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Core.GameCharacterSpawner
   characterPrefabs:
   - {fileID: 2444661474496728443, guid: a1d4a9fec20562a49bd8d5cd4e18ef16, type: 3}
-  - {fileID: 874787707924775856, guid: 87fb98dfe62ef5244994e693c4628651, type: 3}
-  - {fileID: 6094098830036462248, guid: 29afee8062c43c1448266898626e340c, type: 3}
-  - {fileID: 6157053729871539729, guid: aecd49ed665d2004882eb797aa90ed18, type: 3}
+  - {fileID: 0}
   - {fileID: 3430614515827311256, guid: 06ba370282a4b5040afdb395f6eb0116, type: 3}
+  - {fileID: 0}
   spawnPoints: []
 --- !u!4 &1677114783
 Transform:

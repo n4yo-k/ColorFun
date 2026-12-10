@@ -342,6 +342,9 @@ namespace ColorFun.Grid
         {
             if (!Object.HasStateAuthority) return;
 
+            IsWarningActive = false;
+            IsCollapsed = false;
+
             int colorCount = Mathf.Max(2, colorPalette.Length);
             byte chosenSafeColor = (byte)UnityEngine.Random.Range(0, colorCount);
             SafeColorIndex = chosenSafeColor;

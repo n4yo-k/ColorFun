@@ -158,8 +158,8 @@ namespace ColorFun.Maps
                 return;
             }
 
-            _tileGrid.GenerateRoundPalette();
-            PulseCounter++;
+            // Evitar re-aleatorizar el tablero en bucle durante la ronda (efecto ruleta)
+            StopColorShuffle();
         }
 
         private void StopColorShuffle()

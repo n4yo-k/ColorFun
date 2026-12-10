@@ -73377,6 +73377,57 @@ Material:
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
+--- !u!1 &1677114781
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1677114783}
+  - component: {fileID: 1677114782}
+  m_Layer: 0
+  m_Name: GameCharacterSpawner
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1677114782
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1677114781}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e5abdc9b71ce8d54a99e4b9268b01a64, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Core.GameCharacterSpawner
+  characterPrefabs:
+  - {fileID: 2444661474496728443, guid: a1d4a9fec20562a49bd8d5cd4e18ef16, type: 3}
+  - {fileID: 874787707924775856, guid: 87fb98dfe62ef5244994e693c4628651, type: 3}
+  - {fileID: 6094098830036462248, guid: 29afee8062c43c1448266898626e340c, type: 3}
+  - {fileID: 6157053729871539729, guid: aecd49ed665d2004882eb797aa90ed18, type: 3}
+  - {fileID: 3430614515827311256, guid: 06ba370282a4b5040afdb395f6eb0116, type: 3}
+  spawnPoints: []
+--- !u!4 &1677114783
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1677114781}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1684352049
 GameObject:
   m_ObjectHideFlags: 0
@@ -83222,3 +83273,4 @@ SceneRoots:
   - {fileID: 389016637}
   - {fileID: 631580806}
   - {fileID: 274977169}
+  - {fileID: 1677114783}

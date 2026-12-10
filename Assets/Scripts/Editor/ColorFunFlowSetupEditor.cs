@@ -1,0 +1,471 @@
+using System.IO;
+using System.Linq;
+using Fusion;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using ColorFun.Core;
+using ColorFun.Networking;
+using ColorFun.UI;
+
+namespace ColorFun.Editor
+{
+    public static class ColorFunFlowSetupEditor
+    {
+        private const string CharactersFbxDir = "Assets/3dDesign/Characters/CharactersFBX";
+        private const string AnimationsDir = "Assets/3dDesign/Characters";
+        private const string PrefabsDir = "Assets/Prefabs/Characters";
+        private const string NetPrefabsDir = "Assets/Prefabs/Networking";
+        private const string UiButtonsDir = "Assets/UI/Buttons";
+
+        [MenuItem("ColorFun/Setup Full Character & Menu Flow")]
+        public static void SetupAll()
+        {
+            EnsureDir("Assets/Prefabs");
+            EnsureDir(PrefabsDir);
+            EnsureDir(NetPrefabsDir);
+
+            var controller = CreateAnimatorController();
+            var charPrefabs = CreateCharacterPrefabs(controller);
+            var netPlayerPrefab = CreateNetworkPlayerPrefab();
+
+            SetupMainMenuScene();
+            CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
+            SetupSampleScene(charPrefabs);
+            SetupBuildSettings();
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[ColorFunFlowSetupEditor] Setup complete!");
+        }
+
+        private static void EnsureDir(string path)
+        {
+            if (!AssetDatabase.IsValidFolder(path))
+            {
+                var parent = Path.GetDirectoryName(path).Replace("\\", "/");
+                var folder = Path.GetFileName(path);
+                AssetDatabase.CreateFolder(parent, folder);
+            }
+        }
+
+        private static AnimatorController CreateAnimatorController()
+        {
+            string controllerPath = $"{AnimationsDir}/CharacterBaseController.controller";
+            var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+            if (controller == null)
+            {
+                controller = AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
+            }
+
+            var rootStateMachine = controller.layers[0].stateMachine;
+            rootStateMachine.states = new ChildAnimatorState[0];
+
+            var idleClip = LoadFirstClip($"{AnimationsDir}/Idle.fbx");
+            var runClip = LoadFirstClip($"{AnimationsDir}/Standard Run.fbx");
+            var punchClip = LoadFirstClip($"{AnimationsDir}/Cross Punch.fbx");
+
+            var idleState = rootStateMachine.AddState("Idle");
+            idleState.motion = idleClip;
+            rootStateMachine.defaultState = idleState;
+
+            if (runClip != null)
+            {
+                var runState = rootStateMachine.AddState("Run");
+                runState.motion = runClip;
+            }
+
+            if (punchClip != null)
+            {
+                var punchState = rootStateMachine.AddState("CrossPunch");
+                punchState.motion = punchClip;
+            }
+
+            EditorUtility.SetDirty(controller);
+            return controller;
+        }
+
+        private static AnimationClip LoadFirstClip(string fbxPath)
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath(fbxPath);
+            return assets.OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+        }
+
+        private static GameObject[] CreateCharacterPrefabs(AnimatorController controller)
+        {
+            string[] names = GameSessionConfig.CharacterNames;
+            var prefabs = new GameObject[names.Length];
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                string charName = names[i];
+                string fbxPath = $"{CharactersFbxDir}/{charName}.fbx";
+                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (fbx == null)
+                {
+                    Debug.LogWarning($"FBX not found at {fbxPath}");
+                    continue;
+                }
+
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+                instance.name = charName;
+
+                var animator = instance.GetComponent<Animator>();
+                if (animator == null) animator = instance.AddComponent<Animator>();
+                animator.runtimeAnimatorController = controller;
+
+                if (instance.GetComponent<NetworkObject>() == null)
+                    instance.AddComponent<NetworkObject>();
+
+                AssignTexturesIfAny(instance, charName);
+
+                string prefabPath = $"{PrefabsDir}/{charName}.prefab";
+                prefabs[i] = PrefabUtility.SaveAsPrefabAsset(instance, prefabPath);
+                Object.DestroyImmediate(instance);
+            }
+
+            return prefabs;
+        }
+
+        private static void AssignTexturesIfAny(GameObject instance, string charName)
+        {
+            string texFolder = $"{CharactersFbxDir}/textures/{charName}";
+            if (!AssetDatabase.IsValidFolder(texFolder)) return;
+
+            var texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { texFolder });
+            if (texGuids.Length == 0) return;
+
+            var mainTex = AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(texGuids[0]));
+            if (mainTex == null) return;
+
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>())
+            {
+                foreach (var mat in renderer.sharedMaterials)
+                {
+                    if (mat != null && mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") == null)
+                    {
+                        mat.SetTexture("_BaseMap", mainTex);
+                        EditorUtility.SetDirty(mat);
+                    }
+                    else if (mat != null && mat.HasProperty("_MainTex") && mat.GetTexture("_MainTex") == null)
+                    {
+                        mat.SetTexture("_MainTex", mainTex);
+                        EditorUtility.SetDirty(mat);
+                    }
+                }
+            }
+        }
+
+        private static NetworkObject CreateNetworkPlayerPrefab()
+        {
+            string path = $"{NetPrefabsDir}/CharacterSelectNetworkPlayer.prefab";
+            var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (existing != null)
+                return existing.GetComponent<NetworkObject>();
+
+            var go = new GameObject("CharacterSelectNetworkPlayer");
+            var netObj = go.AddComponent<NetworkObject>();
+            go.AddComponent<CharacterSelectNetworkPlayer>();
+            var saved = PrefabUtility.SaveAsPrefabAsset(go, path);
+            Object.DestroyImmediate(go);
+            return saved.GetComponent<NetworkObject>();
+        }
+
+        private static void SetupMainMenuScene()
+        {
+            string scenePath = "Assets/Scenes/MainMenu.unity";
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+            var canvas = Object.FindFirstObjectByType<Canvas>();
+            if (canvas == null)
+            {
+                Debug.LogError("Canvas not found in MainMenu.unity");
+                return;
+            }
+
+            var oldPanel = canvas.transform.Find("MainMenuButtonsPanel");
+            if (oldPanel != null) Object.DestroyImmediate(oldPanel.gameObject);
+
+            var panelGo = new GameObject("MainMenuButtonsPanel", typeof(RectTransform));
+            panelGo.transform.SetParent(canvas.transform, false);
+            var panelRect = panelGo.GetComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0f, 0.5f);
+            panelRect.anchorMax = new Vector2(0f, 0.5f);
+            panelRect.pivot = new Vector2(0f, 0.5f);
+            panelRect.anchoredPosition = new Vector2(60f, 0f);
+            panelRect.sizeDelta = new Vector2(320f, 380f);
+
+            var vlg = panelGo.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 20f;
+            vlg.childAlignment = TextAnchor.MiddleLeft;
+            vlg.childControlWidth = false;
+            vlg.childControlHeight = false;
+
+            var playBtn = CreateSpriteButton(panelGo.transform, "PlayBtn", $"{UiButtonsDir}/PlayBtn.png", new Vector2(280f, 90f));
+            var multiBtn = CreateSpriteButton(panelGo.transform, "MultiplayerBtn", $"{UiButtonsDir}/MultiplayerBtn.png", new Vector2(280f, 90f));
+            var soundBtn = CreateSpriteButton(panelGo.transform, "SoundBtn", $"{UiButtonsDir}/SoundBtn.png", new Vector2(90f, 90f));
+
+            var controller = Object.FindFirstObjectByType<MainMenuController>();
+            if (controller == null)
+            {
+                var ctrlGo = new GameObject("MainMenuController");
+                controller = ctrlGo.AddComponent<MainMenuController>();
+            }
+
+            var so = new SerializedObject(controller);
+            so.FindProperty("playBtn").objectReferenceValue = playBtn;
+            so.FindProperty("multiplayerBtn").objectReferenceValue = multiBtn;
+            so.FindProperty("soundBtn").objectReferenceValue = soundBtn;
+
+            var videoPlayer = GameObject.Find("MenuVideoPlayer");
+            if (videoPlayer != null)
+                so.FindProperty("menuVideoAudioSource").objectReferenceValue = videoPlayer.GetComponent<AudioSource>();
+
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorSceneManager.SaveScene(scene);
+        }
+
+        private static Button CreateSpriteButton(Transform parent, string name, string spritePath, Vector2 size)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rect = go.GetComponent<RectTransform>();
+            rect.sizeDelta = size;
+
+            var img = go.GetComponent<Image>();
+            var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.preserveAspect = true;
+            }
+            return go.GetComponent<Button>();
+        }
+
+        private static void CreateCharacterSelectScene(GameObject[] charPrefabs, NetworkObject netPlayerPrefab)
+        {
+            string scenePath = "Assets/Scenes/CharacterSelect.unity";
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.transform.position = new Vector3(0f, 1.3f, -3.5f);
+                cam.transform.rotation = Quaternion.Euler(5f, 0f, 0f);
+            }
+
+            var spawnPoint = new GameObject("PreviewSpawnPoint");
+            spawnPoint.transform.position = Vector3.zero;
+            spawnPoint.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+
+            var esGo = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+
+            var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+
+            var charBtnsGo = new GameObject("CharacterButtons", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            charBtnsGo.transform.SetParent(canvasGo.transform, false);
+            var charBtnsRect = charBtnsGo.GetComponent<RectTransform>();
+            charBtnsRect.anchorMin = new Vector2(0.5f, 0f);
+            charBtnsRect.anchorMax = new Vector2(0.5f, 0f);
+            charBtnsRect.pivot = new Vector2(0.5f, 0f);
+            charBtnsRect.anchoredPosition = new Vector2(0f, 40f);
+            charBtnsRect.sizeDelta = new Vector2(900f, 80f);
+            charBtnsGo.GetComponent<HorizontalLayoutGroup>().spacing = 15f;
+
+            var charButtons = new Button[GameSessionConfig.CharacterNames.Length];
+            for (int i = 0; i < GameSessionConfig.CharacterNames.Length; i++)
+            {
+                charButtons[i] = CreateTextButton(charBtnsGo.transform, GameSessionConfig.CharacterNames[i], new Vector2(160f, 60f));
+            }
+
+            var selectedText = CreateText(canvasGo.transform, "SelectedCharacterText", "Aqua", new Vector2(0f, 380f), 36);
+
+            // Solo Panel
+            var soloPanel = new GameObject("SoloPanel", typeof(RectTransform));
+            soloPanel.transform.SetParent(canvasGo.transform, false);
+            var soloBtn = CreateTextButton(soloPanel.transform, "Jugar", new Vector2(220f, 70f));
+            soloBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(700f, -380f);
+
+            // Multiplayer Panel
+            var multiPanel = new GameObject("MultiplayerPanel", typeof(RectTransform));
+            multiPanel.transform.SetParent(canvasGo.transform, false);
+            var multiRect = multiPanel.GetComponent<RectTransform>();
+            multiRect.anchorMin = new Vector2(1f, 0.5f);
+            multiRect.anchorMax = new Vector2(1f, 0.5f);
+            multiRect.pivot = new Vector2(1f, 0.5f);
+            multiRect.anchoredPosition = new Vector2(-40f, 0f);
+            multiRect.sizeDelta = new Vector2(360f, 500f);
+            var vlg = multiPanel.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 15f;
+            vlg.childControlWidth = false;
+            vlg.childControlHeight = false;
+
+            var roomInput = CreateInputField(multiPanel.transform, "RoomNameInput", "ColorFunRoom");
+            var hostBtn = CreateTextButton(multiPanel.transform, "Crear Sala (Host)", new Vector2(300f, 55f));
+            var joinBtn = CreateTextButton(multiPanel.transform, "Unirse a Sala", new Vector2(300f, 55f));
+            var mapDropdown = CreateDropdown(multiPanel.transform, "MapDropdown");
+            var readyBtn = CreateTextButton(multiPanel.transform, "Listo / Iniciar", new Vector2(300f, 65f));
+            var statusText = CreateText(multiPanel.transform, "StatusText", "Desconectado", Vector2.zero, 22);
+
+            var ctrlGo = new GameObject("CharacterSelectController");
+            var ctrl = ctrlGo.AddComponent<CharacterSelectController>();
+            var so = new SerializedObject(ctrl);
+            so.FindProperty("previewSpawnPoint").objectReferenceValue = spawnPoint.transform;
+
+            var prefabsProp = so.FindProperty("characterPrefabs");
+            prefabsProp.arraySize = charPrefabs.Length;
+            for (int i = 0; i < charPrefabs.Length; i++)
+                prefabsProp.GetArrayElementAtIndex(i).objectReferenceValue = charPrefabs[i];
+
+            var btnsProp = so.FindProperty("characterButtons");
+            btnsProp.arraySize = charButtons.Length;
+            for (int i = 0; i < charButtons.Length; i++)
+                btnsProp.GetArrayElementAtIndex(i).objectReferenceValue = charButtons[i];
+
+            so.FindProperty("selectedCharacterText").objectReferenceValue = selectedText;
+            so.FindProperty("soloPanel").objectReferenceValue = soloPanel;
+            so.FindProperty("soloPlayButton").objectReferenceValue = soloBtn;
+            so.FindProperty("multiplayerPanel").objectReferenceValue = multiPanel;
+            so.FindProperty("roomNameInput").objectReferenceValue = roomInput;
+            so.FindProperty("hostButton").objectReferenceValue = hostBtn;
+            so.FindProperty("joinButton").objectReferenceValue = joinBtn;
+            so.FindProperty("readyStartButton").objectReferenceValue = readyBtn;
+            so.FindProperty("mapDropdown").objectReferenceValue = mapDropdown;
+            so.FindProperty("multiplayerStatusText").objectReferenceValue = statusText;
+            so.FindProperty("networkPlayerPrefab").objectReferenceValue = netPlayerPrefab;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorSceneManager.SaveScene(scene, scenePath);
+        }
+
+        private static void SetupSampleScene(GameObject[] charPrefabs)
+        {
+            string scenePath = "Assets/Scenes/SampleScene.unity";
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+            var spawner = Object.FindFirstObjectByType<GameCharacterSpawner>();
+            if (spawner == null)
+            {
+                var go = new GameObject("GameCharacterSpawner");
+                spawner = go.AddComponent<GameCharacterSpawner>();
+            }
+
+            var so = new SerializedObject(spawner);
+            var prefabsProp = so.FindProperty("characterPrefabs");
+            prefabsProp.arraySize = charPrefabs.Length;
+            for (int i = 0; i < charPrefabs.Length; i++)
+                prefabsProp.GetArrayElementAtIndex(i).objectReferenceValue = charPrefabs[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void SetupBuildSettings()
+        {
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene("Assets/Scenes/MainMenu.unity", true),
+                new EditorBuildSettingsScene("Assets/Scenes/CharacterSelect.unity", true),
+                new EditorBuildSettingsScene("Assets/Scenes/SampleScene.unity", true)
+            };
+        }
+
+        private static Button CreateTextButton(Transform parent, string label, Vector2 size)
+        {
+            var go = new GameObject(label + "Btn", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<RectTransform>().sizeDelta = size;
+            go.GetComponent<Image>().color = new Color(0.2f, 0.5f, 0.9f, 1f);
+
+            var txtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            txtGo.transform.SetParent(go.transform, false);
+            var txtRect = txtGo.GetComponent<RectTransform>();
+            txtRect.anchorMin = Vector2.zero;
+            txtRect.anchorMax = Vector2.one;
+            txtRect.sizeDelta = Vector2.zero;
+
+            var txt = txtGo.GetComponent<Text>();
+            txt.text = label;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.color = Color.white;
+            txt.fontSize = 22;
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            return go.GetComponent<Button>();
+        }
+
+        private static Text CreateText(Transform parent, string name, string content, Vector2 pos, int fontSize)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(parent, false);
+            var rect = go.GetComponent<RectTransform>();
+            rect.anchoredPosition = pos;
+            rect.sizeDelta = new Vector2(400f, 60f);
+
+            var txt = go.GetComponent<Text>();
+            txt.text = content;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.color = Color.white;
+            txt.fontSize = fontSize;
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            return txt;
+        }
+
+        private static InputField CreateInputField(Transform parent, string name, string placeholder)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(InputField));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(300f, 50f);
+            go.GetComponent<Image>().color = Color.white;
+
+            var txtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            txtGo.transform.SetParent(go.transform, false);
+            var txtRect = txtGo.GetComponent<RectTransform>();
+            txtRect.anchorMin = Vector2.zero;
+            txtRect.anchorMax = Vector2.one;
+            txtRect.sizeDelta = new Vector2(-20f, -10f);
+
+            var txt = txtGo.GetComponent<Text>();
+            txt.color = Color.black;
+            txt.fontSize = 20;
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            var input = go.GetComponent<InputField>();
+            input.textComponent = txt;
+            input.text = placeholder;
+            return input;
+        }
+
+        private static Dropdown CreateDropdown(Transform parent, string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Dropdown));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(300f, 50f);
+            go.GetComponent<Image>().color = Color.white;
+
+            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            labelGo.transform.SetParent(go.transform, false);
+            var lRect = labelGo.GetComponent<RectTransform>();
+            lRect.anchorMin = Vector2.zero;
+            lRect.anchorMax = Vector2.one;
+            lRect.sizeDelta = new Vector2(-20f, 0f);
+            var lTxt = labelGo.GetComponent<Text>();
+            lTxt.color = Color.black;
+            lTxt.fontSize = 20;
+            lTxt.alignment = TextAnchor.MiddleLeft;
+            lTxt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            var dd = go.GetComponent<Dropdown>();
+            dd.captionText = lTxt;
+            return dd;
+        }
+    }
+}

@@ -262,10 +262,13 @@ namespace ColorFun.Editor
             {
                 cam.transform.position = new Vector3(0f, 1.45f, -4.8f);
                 cam.transform.LookAt(new Vector3(0f, 0.95f, 0f));
+                cam.fieldOfView = 38f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.025f, 0.035f, 0.08f);
             }
 
             var spawnPoint = new GameObject("PreviewSpawnPoint");
-            spawnPoint.transform.position = Vector3.zero;
+            spawnPoint.transform.position = new Vector3(0f, 0.12f, 0f);
             spawnPoint.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
 
             var esGo = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -273,19 +276,30 @@ namespace ColorFun.Editor
             var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             var canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvasGo.transform.localScale = Vector3.one;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
 
-            var charBtnsGo = new GameObject("CharacterButtons", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            var charBtnsGo = new GameObject("CharacterButtons", typeof(RectTransform),
+                typeof(Image), typeof(HorizontalLayoutGroup));
             charBtnsGo.transform.SetParent(canvasGo.transform, false);
             var charBtnsRect = charBtnsGo.GetComponent<RectTransform>();
             charBtnsRect.anchorMin = new Vector2(0.5f, 0f);
             charBtnsRect.anchorMax = new Vector2(0.5f, 0f);
             charBtnsRect.pivot = new Vector2(0.5f, 0f);
-            charBtnsRect.anchoredPosition = new Vector2(0f, 40f);
-            charBtnsRect.sizeDelta = new Vector2(900f, 80f);
-            charBtnsGo.GetComponent<HorizontalLayoutGroup>().spacing = 15f;
+            charBtnsRect.anchoredPosition = new Vector2(0f, 30f);
+            charBtnsRect.sizeDelta = new Vector2(1040f, 96f);
+            var charRowImage = charBtnsGo.GetComponent<Image>();
+            charRowImage.color = new Color(0.025f, 0.04f, 0.08f, 0.72f);
+            charRowImage.raycastTarget = false;
+            var charLayout = charBtnsGo.GetComponent<HorizontalLayoutGroup>();
+            charLayout.spacing = 14f;
+            charLayout.childAlignment = TextAnchor.MiddleCenter;
+            charLayout.childControlWidth = false;
+            charLayout.childControlHeight = false;
+            charLayout.childForceExpandWidth = false;
+            charLayout.childForceExpandHeight = false;
 
             var charButtons = new Button[GameSessionConfig.CharacterNames.Length];
             for (int i = 0; i < GameSessionConfig.CharacterNames.Length; i++)
@@ -294,28 +308,69 @@ namespace ColorFun.Editor
             }
 
             var selectedText = CreateText(canvasGo.transform, "SelectedCharacterText", "Aqua", new Vector2(0f, 380f), 36);
+            var selectedCard = new GameObject("SelectedCharacterCard", typeof(RectTransform), typeof(Image));
+            selectedCard.transform.SetParent(canvasGo.transform, false);
+            var selectedCardRect = selectedCard.GetComponent<RectTransform>();
+            selectedCardRect.anchorMin = new Vector2(0.5f, 1f);
+            selectedCardRect.anchorMax = new Vector2(0.5f, 1f);
+            selectedCardRect.pivot = new Vector2(0.5f, 1f);
+            selectedCardRect.anchoredPosition = new Vector2(0f, -34f);
+            selectedCardRect.sizeDelta = new Vector2(560f, 72f);
+            var selectedCardImage = selectedCard.GetComponent<Image>();
+            selectedCardImage.color = new Color(0.025f, 0.04f, 0.08f, 0.78f);
+            selectedCardImage.raycastTarget = false;
+            selectedText.transform.SetParent(selectedCard.transform, false);
+            var selectedTextRect = selectedText.rectTransform;
+            selectedTextRect.anchorMin = Vector2.zero;
+            selectedTextRect.anchorMax = Vector2.one;
+            selectedTextRect.offsetMin = new Vector2(16f, 0f);
+            selectedTextRect.offsetMax = new Vector2(-16f, 0f);
+            selectedText.alignment = TextAnchor.MiddleCenter;
+            selectedText.fontStyle = FontStyle.Bold;
+            selectedText.color = Color.white;
+            selectedText.raycastTarget = false;
 
             // Solo Panel
-            var soloPanel = new GameObject("SoloPanel", typeof(RectTransform));
+            var soloPanel = new GameObject("SoloPanel", typeof(RectTransform), typeof(Image));
             soloPanel.transform.SetParent(canvasGo.transform, false);
+            var soloRect = soloPanel.GetComponent<RectTransform>();
+            soloRect.anchorMin = new Vector2(1f, 0f);
+            soloRect.anchorMax = new Vector2(1f, 0f);
+            soloRect.pivot = new Vector2(1f, 0f);
+            soloRect.anchoredPosition = new Vector2(-32f, 220f);
+            soloRect.sizeDelta = new Vector2(300f, 104f);
+            var soloPanelImage = soloPanel.GetComponent<Image>();
+            soloPanelImage.color = new Color(0.025f, 0.04f, 0.08f, 0.78f);
+            soloPanelImage.raycastTarget = false;
             var soloBtn = CreateTextButton(soloPanel.transform, "Jugar", new Vector2(220f, 70f));
-            soloBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(700f, -380f);
+            soloBtn.GetComponent<RectTransform>().anchorMin = new Vector2(0.5f, 0.5f);
+            soloBtn.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
+            soloBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
+            soloBtn.GetComponent<RectTransform>().anchoredPosition = Vector2.zero;
+            soloBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(252f, 68f);
 
             // Multiplayer Panel
-            var multiPanel = new GameObject("MultiplayerPanel", typeof(RectTransform));
+            var multiPanel = new GameObject("MultiplayerPanel", typeof(RectTransform), typeof(Image));
             multiPanel.transform.SetParent(canvasGo.transform, false);
             var multiRect = multiPanel.GetComponent<RectTransform>();
             multiRect.anchorMin = new Vector2(1f, 0.5f);
             multiRect.anchorMax = new Vector2(1f, 0.5f);
             multiRect.pivot = new Vector2(1f, 0.5f);
-            multiRect.anchoredPosition = new Vector2(-40f, 0f);
-            multiRect.sizeDelta = new Vector2(360f, 500f);
+            multiRect.anchoredPosition = new Vector2(-32f, 0f);
+            multiRect.sizeDelta = new Vector2(380f, 500f);
+            var multiPanelImage = multiPanel.GetComponent<Image>();
+            multiPanelImage.color = new Color(0.025f, 0.04f, 0.08f, 0.84f);
+            multiPanelImage.raycastTarget = false;
             var vlg = multiPanel.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 15f;
+            vlg.spacing = 12f;
+            vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.childControlWidth = false;
             vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = false;
+            vlg.childForceExpandHeight = false;
 
             var roomInput = CreateInputField(multiPanel.transform, "RoomNameInput", "ColorFunRoom");
+            roomInput.textComponent.color = Color.white;
             var hostBtn = CreateTextButton(multiPanel.transform, "Crear Sala (Host)", new Vector2(300f, 55f));
             var joinBtn = CreateTextButton(multiPanel.transform, "Unirse a Sala", new Vector2(300f, 55f));
             var mapDropdown = CreateDropdown(multiPanel.transform, "MapDropdown");
@@ -413,6 +468,7 @@ namespace ColorFun.Editor
             txt.color = Color.white;
             txt.fontSize = 22;
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.raycastTarget = false;
 
             return go.GetComponent<Button>();
         }
@@ -431,6 +487,7 @@ namespace ColorFun.Editor
             txt.color = Color.white;
             txt.fontSize = fontSize;
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.raycastTarget = false;
             return txt;
         }
 

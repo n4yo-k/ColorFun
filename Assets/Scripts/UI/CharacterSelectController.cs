@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using ColorFun.Core;
@@ -32,8 +34,7 @@ namespace ColorFun.UI
 
         private GameObject _currentPreview;
         private GameObject _previewPlatform;
-        private Material _platformMaterial;
-        private Material _platformAccentMaterial;
+        private readonly List<Material> _previewMaterials = new List<Material>();
         private Text _selectedMapLabel;
 
         private void Start()
@@ -42,8 +43,11 @@ namespace ColorFun.UI
 
             if (soloPanel != null) soloPanel.SetActive(!isMultiplayer);
             if (multiplayerPanel != null) multiplayerPanel.SetActive(isMultiplayer);
+            if (characterButtons == null)
+                characterButtons = new Button[0];
 
             ConfigurePreviewStage();
+            ConfigureLobbyLayout();
             ConfigureMapSelection();
 
             for (int i = 0; i < characterButtons.Length; i++)
@@ -69,8 +73,8 @@ namespace ColorFun.UI
                 readyStartButton.onClick.AddListener(() => ShowFusionUnavailable());
             }
 
-            SelectCharacter(Mathf.Clamp(GameSessionConfig.SelectedCharacterIndex, 0,
-                Mathf.Max(0, characterPrefabs.Length - 1)));
+            int lastCharacterIndex = characterPrefabs != null ? characterPrefabs.Length - 1 : 0;
+            SelectCharacter(Mathf.Clamp(GameSessionConfig.SelectedCharacterIndex, 0, Mathf.Max(0, lastCharacterIndex)));
 
             if (isMultiplayer)
                 ShowFusionUnavailable();
@@ -79,8 +83,10 @@ namespace ColorFun.UI
         private void OnDestroy()
         {
             if (_previewPlatform != null) Destroy(_previewPlatform);
-            if (_platformMaterial != null) Destroy(_platformMaterial);
-            if (_platformAccentMaterial != null) Destroy(_platformAccentMaterial);
+            for (int i = 0; i < _previewMaterials.Count; i++)
+            {
+                if (_previewMaterials[i] != null) Destroy(_previewMaterials[i]);
+            }
         }
 
         public void SelectCharacter(int index)
@@ -106,11 +112,7 @@ namespace ColorFun.UI
 
                 NetworkObjectCleanup.RemovePreviewNetworkObject(_currentPreview);
                 Animator animator = _currentPreview.GetComponentInChildren<Animator>();
-                if (animator != null)
-                {
-                    animator.enabled = true;
-                    animator.Play("Idle", 0, 0f);
-                }
+                PlayIdle(animator);
             }
 
             string characterName = index < GameSessionConfig.CharacterNames.Length
@@ -140,12 +142,13 @@ namespace ColorFun.UI
                     Quaternion.Euler(0f, 180f, 0f));
             }
 
-            GameObject platformRoot = new GameObject("CharacterPreviewPlatform");
+            GameObject platformRoot = GameObject.Find("CharacterPreviewPlatform");
+            if (platformRoot == null)
+            {
+                platformRoot = new GameObject("CharacterPreviewPlatform");
+                CreatePreviewPedestal(platformRoot.transform);
+            }
             _previewPlatform = platformRoot;
-            CreatePlatformDisc(platformRoot.transform, "PlatformAccent", 1.65f, 0.18f,
-                new Color(0.08f, 0.75f, 0.92f), new Color(0.02f, 0.4f, 0.8f), out _platformAccentMaterial);
-            CreatePlatformDisc(platformRoot.transform, "PlatformTop", 1.48f, 0.2f,
-                new Color(0.07f, 0.09f, 0.16f), new Color(0.03f, 0.08f, 0.18f), out _platformMaterial);
 
             previewSpawnPoint.position = new Vector3(0f, 0.12f, 0f);
             Camera previewCamera = Camera.main;
@@ -153,26 +156,50 @@ namespace ColorFun.UI
             {
                 previewCamera.transform.position = new Vector3(0f, 1.45f, -4.8f);
                 previewCamera.transform.LookAt(new Vector3(0f, 0.95f, 0f));
+                previewCamera.fieldOfView = 38f;
                 previewCamera.clearFlags = CameraClearFlags.SolidColor;
                 previewCamera.backgroundColor = new Color(0.025f, 0.035f, 0.08f);
             }
+
+            ConfigurePreviewLighting(platformRoot.transform);
+        }
+
+        private void CreatePreviewPedestal(Transform parent)
+        {
+            CreatePlatformDisc(parent, "PedestalBase", 1.92f, 0.2f, -0.08f,
+                new Color(0.045f, 0.055f, 0.09f), Color.black, out Material baseMaterial);
+            CreatePlatformDisc(parent, "PedestalRim", 1.76f, 0.08f, 0.02f,
+                new Color(0.035f, 0.38f, 0.54f), new Color(0.02f, 0.28f, 0.42f), out Material rimMaterial);
+            CreatePlatformDisc(parent, "PedestalTop", 1.58f, 0.1f, 0.07f,
+                new Color(0.075f, 0.09f, 0.15f), new Color(0.015f, 0.035f, 0.07f), out Material topMaterial);
+            if (baseMaterial != null) _previewMaterials.Add(baseMaterial);
+            if (rimMaterial != null) _previewMaterials.Add(rimMaterial);
+            if (topMaterial != null) _previewMaterials.Add(topMaterial);
+            CreateGroundRing(parent);
         }
 
         private static void CreatePlatformDisc(Transform parent, string name, float diameter,
-            float height, Color baseColor, Color emission, out Material material)
+            float height, float y, Color baseColor, Color emission, out Material material)
         {
             GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             disc.name = name;
             disc.transform.SetParent(parent, false);
-            disc.transform.localPosition = Vector3.zero;
+            disc.transform.localPosition = new Vector3(0f, y, 0f);
             disc.transform.localScale = new Vector3(diameter, height * 0.5f, diameter);
             Collider collider = disc.GetComponent<Collider>();
             if (collider != null) Destroy(collider);
 
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null)
+            {
+                Debug.LogError($"No se encontró un shader compatible para {name}.");
+                material = null;
+                return;
+            }
+
             material = new Material(shader);
-            material.SetColor("_BaseColor", baseColor);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", baseColor);
             if (material.HasProperty("_Color")) material.SetColor("_Color", baseColor);
             if (material.HasProperty("_EmissionColor"))
             {
@@ -182,6 +209,254 @@ namespace ColorFun.UI
             disc.GetComponent<Renderer>().sharedMaterial = material;
         }
 
+        private void CreateGroundRing(Transform parent)
+        {
+            GameObject ringObject = new GameObject("PedestalGlowRing");
+            ringObject.transform.SetParent(parent, false);
+            LineRenderer ring = ringObject.AddComponent<LineRenderer>();
+            const int segments = 96;
+            ring.positionCount = segments;
+            ring.loop = true;
+            ring.useWorldSpace = false;
+            ring.alignment = LineAlignment.View;
+            ring.widthMultiplier = 0.018f;
+            ring.numCornerVertices = 4;
+            ring.numCapVertices = 2;
+            ring.startColor = new Color(0.08f, 0.55f, 0.72f, 1f);
+            ring.endColor = ring.startColor;
+
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = i * Mathf.PI * 2f / segments;
+                ring.SetPosition(i, new Vector3(Mathf.Cos(angle) * 2.05f, -0.13f, Mathf.Sin(angle) * 2.05f));
+            }
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader != null)
+            {
+                Material ringMaterial = new Material(shader);
+                if (ringMaterial.HasProperty("_BaseColor"))
+                    ringMaterial.SetColor("_BaseColor", ring.startColor);
+                if (ringMaterial.HasProperty("_Color"))
+                    ringMaterial.SetColor("_Color", ring.startColor);
+                ring.sharedMaterial = ringMaterial;
+                _previewMaterials.Add(ringMaterial);
+            }
+        }
+
+        private static void ConfigurePreviewLighting(Transform parent)
+        {
+            Light[] sceneLights = FindObjectsByType<Light>();
+            Light keyLight = null;
+            for (int i = 0; i < sceneLights.Length; i++)
+            {
+                if (sceneLights[i].type == LightType.Directional)
+                {
+                    keyLight = sceneLights[i];
+                    break;
+                }
+            }
+
+            if (keyLight == null)
+            {
+                GameObject keyObject = new GameObject("PreviewKeyLight");
+                keyObject.transform.SetParent(parent, false);
+                keyLight = keyObject.AddComponent<Light>();
+                keyLight.type = LightType.Directional;
+            }
+            keyLight.color = new Color(1f, 0.91f, 0.8f);
+            keyLight.intensity = 1.2f;
+            keyLight.transform.rotation = Quaternion.Euler(38f, -28f, 0f);
+            keyLight.shadows = LightShadows.Soft;
+
+            CreateFillLight(parent, "PreviewFillLight",
+                new Vector3(-2.2f, 1.7f, -1.2f), new Color(0.25f, 0.72f, 1f), 3f, 6f);
+            CreateFillLight(parent, "PreviewRimLight",
+                new Vector3(1.7f, 1.8f, 1.1f), new Color(0.55f, 0.4f, 1f), 3.5f, 5f);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.12f, 0.15f, 0.24f);
+            RenderSettings.ambientEquatorColor = new Color(0.055f, 0.07f, 0.12f);
+            RenderSettings.ambientGroundColor = new Color(0.025f, 0.03f, 0.055f);
+            RenderSettings.ambientIntensity = 0.8f;
+            RenderSettings.fog = false;
+        }
+
+        private static void CreateFillLight(Transform parent, string name, Vector3 position,
+            Color color, float intensity, float range)
+        {
+            GameObject lightObject = new GameObject(name);
+            lightObject.transform.SetParent(parent, false);
+            lightObject.transform.localPosition = position;
+            Light light = lightObject.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = color;
+            light.intensity = intensity;
+            light.range = range;
+            light.shadows = LightShadows.None;
+        }
+
+        private void ConfigureLobbyLayout()
+        {
+            Canvas canvas = FindAnyObjectByType<Canvas>();
+            if (canvas == null) return;
+
+            RectTransform characterRow = characterButtons != null && characterButtons.Length > 0
+                && characterButtons[0] != null
+                ? characterButtons[0].transform.parent as RectTransform
+                : null;
+            if (characterRow != null)
+            {
+                SetAnchoredRect(characterRow, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                    new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(1040f, 96f));
+                StylePanel(characterRow.gameObject, new Color(0.025f, 0.04f, 0.08f, 0.72f));
+
+                HorizontalLayoutGroup layout = characterRow.GetComponent<HorizontalLayoutGroup>();
+                if (layout != null)
+                {
+                    layout.spacing = 14f;
+                    layout.childAlignment = TextAnchor.MiddleCenter;
+                    layout.childControlWidth = false;
+                    layout.childControlHeight = false;
+                    layout.childForceExpandWidth = false;
+                    layout.childForceExpandHeight = false;
+                }
+            }
+
+            if (selectedCharacterText != null)
+            {
+                GameObject nameCard = GameObject.Find("SelectedCharacterCard");
+                if (nameCard == null)
+                {
+                    nameCard = new GameObject("SelectedCharacterCard", typeof(RectTransform), typeof(Image));
+                    nameCard.transform.SetParent(canvas.transform, false);
+                }
+                RectTransform cardRect = nameCard.GetComponent<RectTransform>();
+                SetAnchoredRect(cardRect, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                    new Vector2(0.5f, 1f), new Vector2(0f, -34f), new Vector2(560f, 72f));
+                StylePanel(nameCard, new Color(0.025f, 0.04f, 0.08f, 0.78f));
+
+                if (selectedCharacterText.transform.parent != nameCard.transform)
+                    selectedCharacterText.transform.SetParent(nameCard.transform, false);
+                RectTransform textRect = selectedCharacterText.rectTransform;
+                textRect.anchorMin = Vector2.zero;
+                textRect.anchorMax = Vector2.one;
+                textRect.offsetMin = new Vector2(16f, 0f);
+                textRect.offsetMax = new Vector2(-16f, 0f);
+                selectedCharacterText.fontSize = 32;
+                selectedCharacterText.fontStyle = FontStyle.Bold;
+                selectedCharacterText.alignment = TextAnchor.MiddleCenter;
+                selectedCharacterText.color = Color.white;
+                selectedCharacterText.raycastTarget = false;
+            }
+
+            if (multiplayerPanel != null)
+            {
+                RectTransform panelRect = multiplayerPanel.GetComponent<RectTransform>();
+                if (panelRect != null)
+                    SetAnchoredRect(panelRect, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                        new Vector2(1f, 0.5f), new Vector2(-32f, 0f), new Vector2(380f, 500f));
+                StylePanel(multiplayerPanel, new Color(0.025f, 0.04f, 0.08f, 0.84f));
+                VerticalLayoutGroup layout = multiplayerPanel.GetComponent<VerticalLayoutGroup>();
+                if (layout != null)
+                {
+                    layout.spacing = 12f;
+                    layout.childAlignment = TextAnchor.UpperCenter;
+                    layout.childControlWidth = false;
+                    layout.childControlHeight = false;
+                    layout.childForceExpandWidth = false;
+                    layout.childForceExpandHeight = false;
+                }
+                StylePanelText(multiplayerStatusText, 18);
+                if (multiplayerStatusText != null)
+                    multiplayerStatusText.rectTransform.sizeDelta = new Vector2(320f, 70f);
+                if (roomNameInput != null)
+                {
+                    Image inputImage = roomNameInput.GetComponent<Image>();
+                    if (inputImage != null) inputImage.color = new Color(0.08f, 0.11f, 0.18f, 1f);
+                    if (roomNameInput.textComponent != null)
+                        roomNameInput.textComponent.color = Color.white;
+                    Text placeholder = roomNameInput.placeholder as Text;
+                    if (placeholder != null) placeholder.color = new Color(0.75f, 0.8f, 0.9f, 0.72f);
+                }
+            }
+
+            if (soloPanel != null)
+            {
+                RectTransform panelRect = soloPanel.GetComponent<RectTransform>();
+                if (panelRect != null)
+                    SetAnchoredRect(panelRect, new Vector2(1f, 0f), new Vector2(1f, 0f),
+                        new Vector2(1f, 0f), new Vector2(-32f, 220f), new Vector2(300f, 104f));
+                StylePanel(soloPanel, new Color(0.025f, 0.04f, 0.08f, 0.78f));
+
+                if (soloPlayButton != null)
+                {
+                    RectTransform buttonRect = soloPlayButton.GetComponent<RectTransform>();
+                    SetAnchoredRect(buttonRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                        new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(252f, 68f));
+                }
+            }
+
+            for (int i = 0; i < characterButtons.Length; i++)
+            {
+                Button button = characterButtons[i];
+                if (button == null) continue;
+
+                Graphic[] graphics = button.GetComponentsInChildren<Graphic>(true);
+                for (int j = 0; j < graphics.Length; j++)
+                    graphics[j].raycastTarget = graphics[j] == button.targetGraphic;
+            }
+        }
+
+        private static void SetAnchoredRect(RectTransform rect, Vector2 anchorMin, Vector2 anchorMax,
+            Vector2 pivot, Vector2 position, Vector2 size)
+        {
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.pivot = pivot;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+        }
+
+        private static void StylePanel(GameObject panel, Color color)
+        {
+            Image image = panel.GetComponent<Image>();
+            if (image == null) image = panel.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        private static void StylePanelText(Text text, int fontSize)
+        {
+            if (text == null) return;
+            text.fontSize = fontSize;
+            text.color = Color.white;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.raycastTarget = false;
+        }
+
+        private static void PlayIdle(Animator animator)
+        {
+            if (animator == null) return;
+
+            animator.enabled = true;
+            animator.applyRootMotion = false;
+            RuntimeAnimatorController controller = animator.runtimeAnimatorController;
+            if (controller != null)
+            {
+                AnimationClip[] clips = controller.animationClips;
+                for (int i = 0; i < clips.Length; i++)
+                {
+                    if (clips[i] != null && clips[i].name.IndexOf("Idle", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        clips[i].wrapMode = WrapMode.Loop;
+                }
+            }
+            animator.Rebind();
+            if (animator.HasState(0, Animator.StringToHash("Idle")))
+                animator.Play("Idle", 0, 0f);
+            animator.Update(0f);
+        }
+
         private void ConfigureMapSelection()
         {
             GameSessionConfig.SelectedMapIndex = Mathf.Clamp(GameSessionConfig.SelectedMapIndex,
@@ -189,7 +464,7 @@ namespace ColorFun.UI
             if (mapDropdown != null)
                 mapDropdown.gameObject.SetActive(false);
 
-            Canvas canvas = FindFirstObjectByType<Canvas>();
+            Canvas canvas = FindAnyObjectByType<Canvas>();
             if (canvas == null) return;
 
             GameObject row = new GameObject("MapSelection", typeof(RectTransform), typeof(Image));
@@ -198,7 +473,7 @@ namespace ColorFun.UI
             rowRect.anchorMin = new Vector2(0.5f, 0f);
             rowRect.anchorMax = new Vector2(0.5f, 0f);
             rowRect.pivot = new Vector2(0.5f, 0f);
-            rowRect.anchoredPosition = new Vector2(0f, 125f);
+            rowRect.anchoredPosition = new Vector2(0f, 140f);
             rowRect.sizeDelta = new Vector2(560f, 56f);
             Image rowImage = row.GetComponent<Image>();
             rowImage.color = new Color(0.035f, 0.055f, 0.11f, 0.9f);

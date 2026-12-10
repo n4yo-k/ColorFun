@@ -26,6 +26,7 @@ namespace ColorFun.Networking
         [SerializeField] private AbyssMapMechanic abyssMapMechanic;
         [SerializeField] private CyberSweepersMechanic cyberSweepersMechanic;
         [SerializeField] private WindStormMechanic windStormMechanic;
+        [SerializeField] private NeonDiscoMechanic neonDiscoMechanic;
 
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
@@ -144,6 +145,8 @@ namespace ColorFun.Networking
             if (cyberSweepersMechanic == null) cyberSweepersMechanic = FindAnyObjectByType<CyberSweepersMechanic>();
             if (windStormMechanic == null) windStormMechanic = GetComponent<WindStormMechanic>();
             if (windStormMechanic == null) windStormMechanic = FindAnyObjectByType<WindStormMechanic>();
+            if (neonDiscoMechanic == null) neonDiscoMechanic = GetComponent<NeonDiscoMechanic>();
+            if (neonDiscoMechanic == null) neonDiscoMechanic = FindAnyObjectByType<NeonDiscoMechanic>();
 
             if (Object.HasStateAuthority)
             {
@@ -476,6 +479,8 @@ namespace ColorFun.Networking
             CurrentState = MatchState.Scramble;
             CurrentStateTotalDuration = scrambleDuration;
             StateTimer = TickTimer.CreateFromSeconds(Runner, scrambleDuration);
+            if (neonDiscoMechanic != null)
+                neonDiscoMechanic.BeginRound();
             OnMatchStateChanged?.Invoke(CurrentState);
         }
 

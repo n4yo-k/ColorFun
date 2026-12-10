@@ -23,6 +23,7 @@ namespace ColorFun.Maps
         private AudioClip _proceduralAbyssAmbientClip;
         private AudioClip _proceduralCyberImpactClip;
         private AudioClip _proceduralWindGustClip;
+        private AudioClip _proceduralNeonPulseClip;
         private AudioSource _abyssAmbientSource;
 
         private void Awake()
@@ -208,6 +209,42 @@ namespace ColorFun.Maps
 
             AudioClip clip = overrideClip != null ? overrideClip : GetProceduralWindGust();
             audioSource.PlayOneShot(clip, overrideClip != null ? 1f : proceduralVolume);
+        }
+
+        public void PlayNeonDiscoPulse()
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el pulso de neón.", this);
+                return;
+            }
+
+            if (_proceduralNeonPulseClip == null)
+            {
+                const float duration = 0.24f;
+                int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+                float[] samples = new float[sampleCount];
+                float phase = 0f;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    float t = i / (float)SampleRate;
+                    float normalized = t / duration;
+                    float frequency = Mathf.Lerp(920f, 520f, normalized);
+                    phase += 2f * Mathf.PI * frequency / SampleRate;
+                    float envelope = Mathf.Pow(1f - normalized, 2.8f) *
+                                     Mathf.Min(1f, normalized * 90f);
+                    float tone = Mathf.Sin(phase) * 0.72f +
+                                 Mathf.Sin(phase * 2.02f) * 0.2f;
+                    samples[i] = Mathf.Clamp(tone * envelope, -1f, 1f);
+                }
+
+                _proceduralNeonPulseClip = AudioClip.Create(
+                    "Neon_Disco_Synth_Pulse", sampleCount, 1, SampleRate, false);
+                _proceduralNeonPulseClip.SetData(samples, 0);
+            }
+
+            audioSource.PlayOneShot(_proceduralNeonPulseClip, proceduralVolume);
         }
 
         private AudioClip GetProceduralAbyssAmbient()
@@ -422,6 +459,7 @@ namespace ColorFun.Maps
             if (_proceduralAbyssAmbientClip != null) Destroy(_proceduralAbyssAmbientClip);
             if (_proceduralCyberImpactClip != null) Destroy(_proceduralCyberImpactClip);
             if (_proceduralWindGustClip != null) Destroy(_proceduralWindGustClip);
+            if (_proceduralNeonPulseClip != null) Destroy(_proceduralNeonPulseClip);
         }
     }
 }

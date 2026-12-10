@@ -7,6 +7,7 @@ namespace ColorFun.Core
     {
         public static bool IsMultiplayer { get; set; } = false;
         public static bool IsHost { get; set; } = true;
+        public static bool IsAudioMuted { get; set; }
         public const int DefaultCharacterIndex = 0;
         public static int SelectedCharacterIndex { get; set; } = DefaultCharacterIndex;
         public static int SelectedMapIndex { get; set; } = 0;

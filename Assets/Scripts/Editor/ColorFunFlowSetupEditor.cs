@@ -606,7 +606,51 @@ namespace ColorFun.Editor
                 prefabsProp.GetArrayElementAtIndex(i).objectReferenceValue = charPrefabs[i];
             so.ApplyModifiedPropertiesWithoutUndo();
 
+            SetupGameplayMusic();
             EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void SetupGameplayMusic()
+        {
+            const string clipPath =
+                "Assets/Sounds/I Saw Mommy Kissing Santa Claus (8-Bit Version) - 8 Bit Universe.mp3";
+            AudioClip musicClip = AssetDatabase.LoadAssetAtPath<AudioClip>(clipPath);
+            if (musicClip == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] No se encontró la música: {clipPath}");
+                return;
+            }
+
+            GameManagerNetworked gameManager = Object.FindFirstObjectByType<GameManagerNetworked>();
+            if (gameManager == null)
+            {
+                Debug.LogWarning("[ColorFunFlowSetupEditor] No se encontró GameManagerNetworked en SampleScene.");
+                return;
+            }
+
+            AudioSource source = gameManager.GetComponent<AudioSource>();
+            if (source == null)
+                source = gameManager.gameObject.AddComponent<AudioSource>();
+
+            source.clip = musicClip;
+            source.loop = true;
+            source.playOnAwake = false;
+            source.spatialBlend = 0f;
+            source.volume = 0.4f;
+            source.Stop();
+
+            SerializedObject managerObject = new SerializedObject(gameManager);
+            SerializedProperty musicProperty = managerObject.FindProperty("gameplayMusic");
+            if (musicProperty == null)
+            {
+                Debug.LogError("[ColorFunFlowSetupEditor] No se encontró el campo gameplayMusic en GameManagerNetworked.");
+                return;
+            }
+
+            musicProperty.objectReferenceValue = source;
+            managerObject.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(source);
+            EditorUtility.SetDirty(gameManager);
         }
 
         private static void SetupBuildSettings()

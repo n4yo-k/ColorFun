@@ -36,6 +36,11 @@ namespace ColorFun.UI
             if (menuVideoPlayer != null && menuVideoAudioSource == null)
                 menuVideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
 
+            if (menuVideoAudioSource != null)
+                menuVideoAudioSource.mute = GameSessionConfig.IsAudioMuted;
+            else if (menuVideoPlayer != null)
+                menuVideoPlayer.SetDirectAudioMute(0, GameSessionConfig.IsAudioMuted);
+
             if (playBtn != null)
                 playBtn.onClick.AddListener(OnPlayClicked);
 
@@ -63,11 +68,13 @@ namespace ColorFun.UI
             if (menuVideoAudioSource != null)
             {
                 menuVideoAudioSource.mute = !menuVideoAudioSource.mute;
+                GameSessionConfig.IsAudioMuted = menuVideoAudioSource.mute;
             }
             else if (menuVideoPlayer != null)
             {
                 bool mute = !menuVideoPlayer.GetDirectAudioMute(0);
                 menuVideoPlayer.SetDirectAudioMute(0, mute);
+                GameSessionConfig.IsAudioMuted = mute;
             }
         }
     }

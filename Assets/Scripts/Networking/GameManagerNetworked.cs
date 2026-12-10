@@ -29,6 +29,10 @@ namespace ColorFun.Networking
         [SerializeField] private NeonDiscoMechanic neonDiscoMechanic;
         [SerializeField] private FloatingIslandsMechanic floatingIslandsMechanic;
 
+        [Header("Gameplay Music")]
+        [SerializeField] private AudioSource gameplayMusic;
+        [SerializeField, Range(0f, 1f)] private float gameplayMusicVolume = 0.4f;
+
         [Header("Biomes (Configurables en Inspector)")]
         [SerializeField] private BiomeConfigSO lavaBiomeConfig;
         [SerializeField] private BiomeConfigSO iceBiomeConfig;
@@ -99,6 +103,14 @@ namespace ColorFun.Networking
             Instance = this;
         }
 
+        private void OnDestroy()
+        {
+            if (gameplayMusic != null)
+                gameplayMusic.Stop();
+            if (Instance == this)
+                Instance = null;
+        }
+
         private void ResetPlayerSlotsToNone()
         {
             if (Object == null || !Object.IsValid) return;
@@ -114,6 +126,7 @@ namespace ColorFun.Networking
         public override void Spawned()
         {
             _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
+            ConfigureGameplayMusic();
 
             if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
             if (powerUpSpawner == null) powerUpSpawner = FindAnyObjectByType<PowerUpSpawnerNetworked>();
@@ -150,6 +163,7 @@ namespace ColorFun.Networking
             }
 
             ApplyBiomeVisuals(ActiveBiome);
+            UpdateGameplayMusicPlayback();
             OnLobbyUpdated?.Invoke();
         }
 
@@ -612,6 +626,7 @@ namespace ColorFun.Networking
 
         public override void Render()
         {
+            UpdateGameplayMusicPlayback();
             if (_changeDetector == null) return;
 
             foreach (var change in _changeDetector.DetectChanges(this))
@@ -646,6 +661,44 @@ namespace ColorFun.Networking
                         break;
                 }
             }
+        }
+
+        private void ConfigureGameplayMusic()
+        {
+            if (gameplayMusic == null)
+                gameplayMusic = GetComponent<AudioSource>();
+            if (gameplayMusic == null)
+            {
+                Debug.LogWarning("[GameManagerNetworked] Asigna un AudioSource para la música de partida.", this);
+                return;
+            }
+
+            gameplayMusic.loop = true;
+            gameplayMusic.playOnAwake = false;
+            gameplayMusic.spatialBlend = 0f;
+            gameplayMusic.volume = gameplayMusicVolume;
+            gameplayMusic.Stop();
+        }
+
+        private void UpdateGameplayMusicPlayback()
+        {
+            if (gameplayMusic == null) return;
+
+            gameplayMusic.mute = GameSessionConfig.IsAudioMuted;
+            bool matchActive = CurrentState != MatchState.WaitingForPlayers &&
+                               CurrentState != MatchState.GameOver;
+            if (!matchActive || GameSessionConfig.IsAudioMuted)
+            {
+                if (gameplayMusic.isPlaying)
+                    gameplayMusic.Pause();
+                return;
+            }
+
+            if (gameplayMusic.isPlaying) return;
+            if (gameplayMusic.time > 0f)
+                gameplayMusic.UnPause();
+            else
+                gameplayMusic.Play();
         }
 
         public BiomeConfigSO GetActiveBiomeConfig()

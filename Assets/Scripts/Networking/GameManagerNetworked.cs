@@ -66,6 +66,7 @@ namespace ColorFun.Networking
         [Networked] public int ConnectedPlayersCount { get; set; }
         [Networked] public PlayerRef WinnerPlayer { get; set; }
         [Networked] public NetworkString<_32> WinnerName { get; set; }
+        [Networked] public NetworkString<_32> WinnerCharacterName { get; set; }
 
         public const int MaxPlayers = 8;
 
@@ -89,6 +90,7 @@ namespace ColorFun.Networking
         private ChangeDetector _changeDetector;
         private bool _collapseFallTriggeredThisRound;
         private bool _lobbyInitialized;
+        private float _gameplayMusicBaseVolume;
         private readonly Dictionary<PlayerRef, string> _playerNames = new Dictionary<PlayerRef, string>();
         private bool HasActiveStateAuthority =>
             Object != null && Object.IsValid && Object.HasStateAuthority && Runner != null;
@@ -175,6 +177,7 @@ namespace ColorFun.Networking
             IsPreCollapseWarning = false;
             WinnerPlayer = PlayerRef.None;
             WinnerName = string.Empty;
+            WinnerCharacterName = string.Empty;
             StateTimer = TickTimer.None;
             CurrentStateTotalDuration = 0f;
 
@@ -348,6 +351,7 @@ namespace ColorFun.Networking
 
             WinnerPlayer = PlayerRef.None;
             WinnerName = string.Empty;
+            WinnerCharacterName = string.Empty;
             CurrentRoundNumber = 0;
             IsPreCollapseWarning = false;
             _collapseFallTriggeredThisRound = false;
@@ -376,6 +380,22 @@ namespace ColorFun.Networking
             {
                 StartNewMatchInternal();
             }
+        }
+
+        public void RequestRematch()
+        {
+            if (Object == null || !Object.IsValid || CurrentState != MatchState.GameOver) return;
+            if (Object.HasStateAuthority)
+                HostRestartMatch(false);
+            else
+                RPC_RequestRematch();
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void RPC_RequestRematch()
+        {
+            if (CurrentState == MatchState.GameOver)
+                HostRestartMatch(false);
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
@@ -457,6 +477,7 @@ namespace ColorFun.Networking
             CurrentRoundNumber = 1;
             WinnerPlayer = PlayerRef.None;
             WinnerName = string.Empty;
+            WinnerCharacterName = string.Empty;
 
             for (int i = 0; i < MaxPlayers; i++)
             {
@@ -584,12 +605,14 @@ namespace ColorFun.Networking
         {
             int aliveCount = 0;
             PlayerRef lastAlive = PlayerRef.None;
+            PlayerRef lastConnected = PlayerRef.None;
             int totalConnected = 0;
 
             for (int i = 0; i < MaxPlayers; i++)
             {
                 if (!ConnectedPlayers[i].IsValid) continue;
                 totalConnected++;
+                lastConnected = ConnectedPlayers[i];
                 if (PlayerAliveStates[i])
                 {
                     aliveCount++;
@@ -597,13 +620,19 @@ namespace ColorFun.Networking
                 }
             }
 
-            bool shouldEnd = (totalConnected > 1) ? (aliveCount <= 1) : (aliveCount == 0);
+            bool shouldEnd = totalConnected > 1
+                ? aliveCount <= 1
+                : totalConnected == 1 && (GameSessionConfig.IsMultiplayer ? aliveCount <= 1 : aliveCount == 0);
             if (!shouldEnd) return false;
 
-            WinnerPlayer = lastAlive;
-            WinnerName = lastAlive.IsValid && _playerNames.TryGetValue(lastAlive, out string name)
+            PlayerRef resultPlayer = lastAlive.IsValid
+                ? lastAlive
+                : totalConnected == 1 ? lastConnected : PlayerRef.None;
+            WinnerPlayer = resultPlayer;
+            WinnerName = resultPlayer.IsValid && _playerNames.TryGetValue(resultPlayer, out string name)
                 ? name
-                : (lastAlive.IsValid ? lastAlive.ToString() : "Empate");
+                : (resultPlayer.IsValid ? resultPlayer.ToString() : "Empate");
+            WinnerCharacterName = GetCharacterName(resultPlayer);
 
             CurrentState = MatchState.GameOver;
             IsPreCollapseWarning = false;
@@ -618,6 +647,52 @@ namespace ColorFun.Networking
             OnMatchStateChanged?.Invoke(CurrentState);
             OnWinnerDeclared?.Invoke(WinnerPlayer, WinnerName.ToString());
             return true;
+        }
+
+        private string GetCharacterName(PlayerRef player)
+        {
+            if (!player.IsValid || Runner == null) return string.Empty;
+
+            NetworkObject playerObject = Runner.GetPlayerObject(player);
+            if (playerObject == null || !playerObject.IsValid)
+            {
+                NetworkObject[] playerObjects =
+                    FindObjectsByType<NetworkObject>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < playerObjects.Length; i++)
+                {
+                    if (playerObjects[i] != null && playerObjects[i].IsValid &&
+                        playerObjects[i].InputAuthority == player)
+                    {
+                        playerObject = playerObjects[i];
+                        break;
+                    }
+                }
+            }
+
+            if (playerObject == null || !playerObject.IsValid) return string.Empty;
+
+            string objectName = playerObject.gameObject.name;
+            int cloneSuffixIndex = objectName.IndexOf("(Clone)", StringComparison.OrdinalIgnoreCase);
+            if (cloneSuffixIndex >= 0)
+                objectName = objectName.Substring(0, cloneSuffixIndex).Trim();
+
+            int characterIndex = GameSessionConfig.FindCharacterIndex(objectName);
+            if (characterIndex < 0)
+            {
+                for (int i = 0; i < GameSessionConfig.CharacterNames.Length; i++)
+                {
+                    if (objectName.IndexOf(GameSessionConfig.CharacterNames[i],
+                            StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        characterIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            return characterIndex >= 0
+                ? GameSessionConfig.CharacterNames[characterIndex]
+                : string.Empty;
         }
 
         #endregion
@@ -649,6 +724,7 @@ namespace ColorFun.Networking
 
                     case nameof(WinnerPlayer):
                     case nameof(WinnerName):
+                    case nameof(WinnerCharacterName):
                         if (CurrentState == MatchState.GameOver)
                             OnWinnerDeclared?.Invoke(WinnerPlayer, WinnerName.ToString());
                         break;
@@ -676,7 +752,8 @@ namespace ColorFun.Networking
             gameplayMusic.loop = true;
             gameplayMusic.playOnAwake = false;
             gameplayMusic.spatialBlend = 0f;
-            gameplayMusic.volume = gameplayMusicVolume;
+            _gameplayMusicBaseVolume = gameplayMusicVolume;
+            gameplayMusic.volume = _gameplayMusicBaseVolume;
             gameplayMusic.Stop();
         }
 
@@ -685,11 +762,28 @@ namespace ColorFun.Networking
             if (gameplayMusic == null) return;
 
             gameplayMusic.mute = GameSessionConfig.IsAudioMuted;
-            bool matchActive = CurrentState != MatchState.WaitingForPlayers &&
-                               CurrentState != MatchState.GameOver;
-            if (!matchActive || GameSessionConfig.IsAudioMuted)
+            if (GameSessionConfig.IsAudioMuted)
             {
                 if (gameplayMusic.isPlaying)
+                    gameplayMusic.Pause();
+                return;
+            }
+
+            if (CurrentState == MatchState.WaitingForPlayers)
+            {
+                if (gameplayMusic.isPlaying)
+                    gameplayMusic.Pause();
+                return;
+            }
+
+            if (CurrentState == MatchState.GameOver)
+            {
+                if (!gameplayMusic.isPlaying) return;
+                float reducedVolume = _gameplayMusicBaseVolume * 0.18f;
+                float fadeRate = _gameplayMusicBaseVolume / 0.75f;
+                gameplayMusic.volume = Mathf.MoveTowards(
+                    gameplayMusic.volume, reducedVolume, fadeRate * Time.deltaTime);
+                if (Mathf.Approximately(gameplayMusic.volume, reducedVolume))
                     gameplayMusic.Pause();
                 return;
             }
@@ -699,6 +793,9 @@ namespace ColorFun.Networking
                 gameplayMusic.UnPause();
             else
                 gameplayMusic.Play();
+            gameplayMusic.volume = Mathf.MoveTowards(
+                gameplayMusic.volume, _gameplayMusicBaseVolume,
+                _gameplayMusicBaseVolume * 2f * Time.deltaTime);
         }
 
         public BiomeConfigSO GetActiveBiomeConfig()

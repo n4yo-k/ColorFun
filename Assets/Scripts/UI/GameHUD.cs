@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using Fusion;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using ColorFun.Core;
 using ColorFun.Ghost;
@@ -74,6 +75,7 @@ namespace ColorFun.UI
         [SerializeField] private Text winnerText;
         [SerializeField] private Button rematchButton;
         [SerializeField] private Button returnToLobbyButton;
+        [SerializeField] private ParticleSystem victoryParticles;
 
         [Header("Audio Hooks (SFX)")]
         [SerializeField] private AudioSource sfxSource;
@@ -93,6 +95,7 @@ namespace ColorFun.UI
         private Coroutine _mistRoutine;
         private int _lastUrgentSecond = -1;
         private bool _eventsBound;
+        private bool _winnerCelebrationShown;
         private MatchState _lastVisibleState = (MatchState)byte.MaxValue;
         private readonly StringBuilder _lobbyBuilder = new StringBuilder(256);
         private AudioClip _fallbackCollapseWarningSfx;
@@ -115,6 +118,7 @@ namespace ColorFun.UI
             if (podiumPanelRoot != null) podiumPanelRoot.SetActive(false);
             if (eliminatedPanelRoot != null) eliminatedPanelRoot.SetActive(false);
 
+            ConfigureVictoryParticles();
             if (trollingMistCanvasGroup != null)
             {
                 trollingMistCanvasGroup.alpha = 0f;
@@ -131,6 +135,17 @@ namespace ColorFun.UI
             ConfigureRoundHudLayout();
             EnsureDashCooldownText();
             EnsureEliminatedPanel();
+            if (winnerText != null)
+            {
+                winnerText.rectTransform.sizeDelta = new Vector2(460f, 110f);
+                winnerText.fontSize = 28;
+                winnerText.resizeTextForBestFit = true;
+                winnerText.resizeTextMinSize = 18;
+                winnerText.resizeTextMaxSize = 28;
+                winnerText.alignment = TextAnchor.MiddleCenter;
+            }
+            SetButtonLabel(rematchButton, "Jugar de nuevo");
+            SetButtonLabel(returnToLobbyButton, "Volver a selección");
             RefreshPanelVisibility();
         }
 
@@ -145,6 +160,8 @@ namespace ColorFun.UI
         {
             if (gameManager == null) gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
             if (tileGrid == null) tileGrid = FindAnyObjectByType<TileGridNetworked>();
+            if (victoryParticles == null)
+                victoryParticles = FindVictoryParticles();
 
             if (!_eventsBound && gameManager != null)
             {
@@ -187,8 +204,8 @@ namespace ColorFun.UI
             if (startMatchButton != null) startMatchButton.onClick.AddListener(OnStartMatchClicked);
             if (selectLavaButton != null) selectLavaButton.onClick.AddListener(() => OnSelectBiomeClicked(BiomeType.Lava));
             if (selectIceButton != null) selectIceButton.onClick.AddListener(() => OnSelectBiomeClicked(BiomeType.Ice));
-            if (rematchButton != null) rematchButton.onClick.AddListener(() => gameManager?.HostRestartMatch(false));
-            if (returnToLobbyButton != null) returnToLobbyButton.onClick.AddListener(() => gameManager?.HostRestartMatch(true));
+            if (rematchButton != null) rematchButton.onClick.AddListener(OnRematchClicked);
+            if (returnToLobbyButton != null) returnToLobbyButton.onClick.AddListener(ReturnToCharacterSelect);
         }
 
         private void Update()
@@ -423,6 +440,12 @@ namespace ColorFun.UI
 
         private void HandleMatchStateChanged(MatchState state)
         {
+            if (state != MatchState.GameOver)
+            {
+                _winnerCelebrationShown = false;
+                if (state == MatchState.Telegraphing)
+                    RestoreLocalCameraTarget();
+            }
             RefreshPanelVisibility();
             if (state == MatchState.WaitingForPlayers) RefreshLobbyUI();
         }
@@ -781,12 +804,14 @@ namespace ColorFun.UI
 
         private void HandleWinnerDeclared(PlayerRef winner, string winnerDisplayName)
         {
-            PlaySfx(victorySfx);
-            RefreshPanelVisibility();
-            if (winnerText != null)
+            if (!_winnerCelebrationShown)
             {
-                winnerText.text = $"🏆 GANADOR: {winnerDisplayName}";
+                _winnerCelebrationShown = true;
+                PlaySfx(victorySfx);
+                FocusWinnerAndCelebrate(winner);
             }
+            RefreshPanelVisibility();
+            RefreshWinnerText(winnerDisplayName);
         }
 
         private void RefreshPanelVisibility()
@@ -800,6 +825,124 @@ namespace ColorFun.UI
                 lobbyPanelRoot.SetActive(GameSessionConfig.IsMultiplayer && state == MatchState.WaitingForPlayers);
             if (gameplayHudRoot != null) gameplayHudRoot.SetActive(state == MatchState.Telegraphing || state == MatchState.Scramble || state == MatchState.Collapse);
             if (podiumPanelRoot != null) podiumPanelRoot.SetActive(state == MatchState.GameOver);
+            if (state == MatchState.GameOver)
+                RefreshWinnerText();
+        }
+
+        private void RefreshWinnerText(string fallbackName = null)
+        {
+            if (winnerText == null || gameManager == null) return;
+
+            string winnerName = gameManager.WinnerName.ToString();
+            if (string.IsNullOrWhiteSpace(winnerName))
+                winnerName = fallbackName ?? "Empate";
+
+            string characterName = gameManager.WinnerCharacterName.ToString();
+            if (string.IsNullOrWhiteSpace(characterName))
+                characterName = "Sin personaje";
+
+            string headline = !GameSessionConfig.IsMultiplayer
+                ? "PARTIDA FINALIZADA"
+                : gameManager.WinnerPlayer.IsValid ? "GANADOR" : "EMPATE";
+            winnerText.text =
+                $"🏆 {headline}: {winnerName}\nPERSONAJE: {characterName}\nRONDA: {gameManager.CurrentRoundNumber}";
+        }
+
+        private void FocusWinnerAndCelebrate(PlayerRef winner)
+        {
+            Transform winnerTransform = null;
+            if (winner.IsValid && gameManager != null && gameManager.Runner != null)
+            {
+                NetworkObject winnerObject = gameManager.Runner.GetPlayerObject(winner);
+                if (winnerObject != null && winnerObject.IsValid)
+                    winnerTransform = winnerObject.transform;
+            }
+
+            if (winnerTransform == null && winner.IsValid)
+            {
+                PlayerNetworkController[] players =
+                    FindObjectsByType<PlayerNetworkController>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < players.Length; i++)
+                {
+                    if (players[i] != null && players[i].Object != null &&
+                        players[i].Object.InputAuthority == winner)
+                    {
+                        winnerTransform = players[i].transform;
+                        break;
+                    }
+                }
+            }
+
+            if (winnerTransform != null)
+            {
+                CameraFollowTarget[] cameras =
+                    FindObjectsByType<CameraFollowTarget>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < cameras.Length; i++)
+                    cameras[i].SetTarget(winnerTransform);
+
+                if (victoryParticles != null)
+                    victoryParticles.transform.position = winnerTransform.position + Vector3.up * 3f;
+            }
+
+            if (victoryParticles != null && winner.IsValid)
+                victoryParticles.Play(true);
+        }
+
+        private void ConfigureVictoryParticles()
+        {
+            if (victoryParticles == null)
+                victoryParticles = FindVictoryParticles();
+
+            if (victoryParticles == null) return;
+            ParticleSystem.MainModule main = victoryParticles.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            victoryParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            victoryParticles.transform.SetParent(null, true);
+            victoryParticles.gameObject.SetActive(true);
+        }
+
+        private static ParticleSystem FindVictoryParticles()
+        {
+            ParticleSystem[] systems = FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include);
+            for (int i = 0; i < systems.Length; i++)
+            {
+                if (systems[i] != null && systems[i].gameObject.name == "Neon_Confetti")
+                    return systems[i];
+            }
+
+            return null;
+        }
+
+        private void OnRematchClicked()
+        {
+            ResolveLocalActors();
+            RestoreLocalCameraTarget();
+            if (gameManager != null)
+                gameManager.RequestRematch();
+        }
+
+        private void RestoreLocalCameraTarget()
+        {
+            if (_localPlayer == null || !_localPlayer.gameObject.activeInHierarchy) return;
+
+            CameraFollowTarget[] cameras =
+                FindObjectsByType<CameraFollowTarget>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < cameras.Length; i++)
+                cameras[i].SetTarget(_localPlayer.transform);
+        }
+
+        private static void SetButtonLabel(Button button, string label)
+        {
+            if (button == null) return;
+            Text buttonText = button.GetComponentInChildren<Text>(true);
+            if (buttonText != null)
+                buttonText.text = label;
+        }
+
+        private static void ReturnToCharacterSelect()
+        {
+            SceneManager.LoadScene("CharacterSelect");
         }
 
         private void RefreshLobbyUI()

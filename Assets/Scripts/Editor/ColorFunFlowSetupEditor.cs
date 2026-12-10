@@ -21,6 +21,7 @@ namespace ColorFun.Editor
         private const string AnimationsDir = "Assets/3dDesign/Characters";
         private const string PrefabsDir = "Assets/Prefabs/Characters";
         private const string NetPrefabsDir = "Assets/Prefabs/Networking";
+        private const string ProjectilePrefabPath = NetPrefabsDir + "/ColorFunProjectile.prefab";
         private const string UiButtonsDir = "Assets/UI/Buttons";
 
         [MenuItem("ColorFun/Setup Full Character & Menu Flow")]
@@ -32,7 +33,9 @@ namespace ColorFun.Editor
 
             var controller = CreateAnimatorController();
             if (controller == null) return;
-            var charPrefabs = CreateCharacterPrefabs(controller);
+            var projectilePrefab = CreateProjectilePrefab();
+            if (projectilePrefab == null) return;
+            var charPrefabs = CreateCharacterPrefabs(controller, projectilePrefab);
             if (charPrefabs == null) return;
             var netPlayerPrefab = CreateNetworkPlayerPrefab();
             if (netPlayerPrefab == null) return;
@@ -43,7 +46,7 @@ namespace ColorFun.Editor
             SetupBuildSettings();
 
             AssetDatabase.SaveAssets();
-            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab);
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab, projectilePrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Setup complete!");
         }
@@ -57,7 +60,9 @@ namespace ColorFun.Editor
 
             var controller = CreateAnimatorController();
             if (controller == null) return;
-            var charPrefabs = CreateCharacterPrefabs(controller);
+            var projectilePrefab = CreateProjectilePrefab();
+            if (projectilePrefab == null) return;
+            var charPrefabs = CreateCharacterPrefabs(controller, projectilePrefab);
             if (charPrefabs == null) return;
             var netPlayerPrefab = CreateNetworkPlayerPrefab();
             if (netPlayerPrefab == null) return;
@@ -66,7 +71,7 @@ namespace ColorFun.Editor
             SetupSampleScene(charPrefabs);
 
             AssetDatabase.SaveAssets();
-            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab);
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab, projectilePrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Current character and gameplay setup complete!");
         }
@@ -200,14 +205,24 @@ namespace ColorFun.Editor
             return assets.OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
         }
 
-        private static GameObject[] CreateCharacterPrefabs(AnimatorController controller)
+        private static GameObject[] CreateCharacterPrefabs(
+            AnimatorController controller, GameObject projectilePrefab)
         {
-            if (controller == null)
+            if (controller == null || projectilePrefab == null)
             {
-                Debug.LogError("[ColorFunFlowSetupEditor] No se pudo crear CharacterBaseController.");
+                Debug.LogError("[ColorFunFlowSetupEditor] Animator Controller or projectile prefab is missing.");
                 return null;
             }
 
+            string projectileGuid = AssetDatabase.AssetPathToGUID(
+                AssetDatabase.GetAssetPath(projectilePrefab));
+            if (string.IsNullOrEmpty(projectileGuid))
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Could not resolve the Fusion GUID for {ProjectilePrefabPath}.");
+                return null;
+            }
+
+            var projectilePrefabRef = new NetworkPrefabRef(projectileGuid);
             string[] names = GameSessionConfig.CharacterNames;
             var prefabs = new GameObject[names.Length];
             var models = new GameObject[names.Length];
@@ -241,8 +256,22 @@ namespace ColorFun.Editor
                     characterController = instance.AddComponent<CharacterController>();
                 if (instance.GetComponent<NetworkObject>() == null)
                     instance.AddComponent<NetworkObject>();
-                if (instance.GetComponent<PlayerNetworkController>() == null)
-                    instance.AddComponent<PlayerNetworkController>();
+                PlayerNetworkController playerController = instance.GetComponent<PlayerNetworkController>();
+                if (playerController == null)
+                    playerController = instance.AddComponent<PlayerNetworkController>();
+
+                var playerControllerSerialized = new SerializedObject(playerController);
+                SerializedProperty projectileProperty =
+                    playerControllerSerialized.FindProperty("projectilePrefab");
+                if (projectileProperty == null)
+                {
+                    Debug.LogError($"[ColorFunFlowSetupEditor] projectilePrefab field not found on {charName}.");
+                    Object.DestroyImmediate(instance);
+                    return null;
+                }
+
+                projectileProperty.boxedValue = projectilePrefabRef;
+                playerControllerSerialized.ApplyModifiedPropertiesWithoutUndo();
 
                 AssignTexturesIfAny(instance, charName);
 
@@ -257,6 +286,47 @@ namespace ColorFun.Editor
             }
 
             return prefabs;
+        }
+
+        private static GameObject CreateProjectilePrefab()
+        {
+            GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(ProjectilePrefabPath);
+            GameObject prefabContents = existing != null
+                ? PrefabUtility.LoadPrefabContents(ProjectilePrefabPath)
+                : GameObject.CreatePrimitive(PrimitiveType.Sphere);
+
+            try
+            {
+                prefabContents.name = "ColorFunProjectile";
+                prefabContents.transform.localScale = Vector3.one * 0.32f;
+
+                SphereCollider sphereCollider = prefabContents.GetComponent<SphereCollider>();
+                if (sphereCollider == null)
+                    sphereCollider = prefabContents.AddComponent<SphereCollider>();
+                sphereCollider.isTrigger = true;
+                sphereCollider.enabled = true;
+
+                if (prefabContents.GetComponent<NetworkObject>() == null)
+                    prefabContents.AddComponent<NetworkObject>();
+                if (prefabContents.GetComponent<NetworkTransform>() == null)
+                    prefabContents.AddComponent<NetworkTransform>();
+                if (prefabContents.GetComponent<ColorFunProjectile>() == null)
+                    prefabContents.AddComponent<ColorFunProjectile>();
+
+                GameObject savedPrefab =
+                    PrefabUtility.SaveAsPrefabAsset(prefabContents, ProjectilePrefabPath);
+                if (savedPrefab == null)
+                    Debug.LogError($"[ColorFunFlowSetupEditor] Could not save projectile prefab: {ProjectilePrefabPath}");
+
+                return savedPrefab;
+            }
+            finally
+            {
+                if (existing != null)
+                    PrefabUtility.UnloadPrefabContents(prefabContents);
+                else
+                    Object.DestroyImmediate(prefabContents);
+            }
         }
 
         private static void AssignTexturesIfAny(GameObject instance, string charName)
@@ -320,7 +390,8 @@ namespace ColorFun.Editor
         }
 
         private static void RebuildAndValidatePrefabTable(
-            GameObject[] characterPrefabs, NetworkObject characterSelectPrefab)
+            GameObject[] characterPrefabs, NetworkObject characterSelectPrefab,
+            GameObject projectilePrefab)
         {
             NetworkProjectConfigUtilities.RebuildPrefabTable();
             bool allRegistered = true;
@@ -341,8 +412,15 @@ namespace ColorFun.Editor
                 allRegistered = false;
             }
 
+            string projectilePath = AssetDatabase.GetAssetPath(projectilePrefab);
+            if (!NetworkProjectConfigUtilities.TryGetPrefabId(projectilePath, out _))
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el proyectil: {projectilePath}");
+                allRegistered = false;
+            }
+
             if (allRegistered)
-                Debug.Log("[ColorFunFlowSetupEditor] Fusion registró los cuatro personajes y CharacterSelectNetworkPlayer.");
+                Debug.Log("[ColorFunFlowSetupEditor] Fusion registró los personajes, CharacterSelectNetworkPlayer y ColorFunProjectile.");
         }
 
         private static void SetupMainMenuScene()
@@ -607,7 +685,85 @@ namespace ColorFun.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
 
             SetupGameplayMusic();
+            SetupPodiumHudReferences();
             EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void SetupPodiumHudReferences()
+        {
+            GameHUD hud = Object.FindFirstObjectByType<GameHUD>();
+            if (hud == null)
+            {
+                Debug.LogWarning("[ColorFunFlowSetupEditor] No se encontró GameHUD en SampleScene.");
+                return;
+            }
+
+            GameManagerNetworked gameManager = Object.FindFirstObjectByType<GameManagerNetworked>();
+            GameObject podiumPanel = FindSceneGameObject("PodiumPanel");
+            Text winnerText = FindSceneComponent<Text>("WinnerText");
+            Button rematchButton = FindSceneComponent<Button>("RematchButton");
+            Button returnButton = FindSceneComponent<Button>("LobbyButton");
+            ParticleSystem victoryParticles = FindSceneComponent<ParticleSystem>("Neon_Confetti");
+
+            SerializedObject hudObject = new SerializedObject(hud);
+            AssignReference(hudObject, "gameManager", gameManager);
+            AssignReference(hudObject, "podiumPanelRoot", podiumPanel);
+            AssignReference(hudObject, "winnerText", winnerText);
+            AssignReference(hudObject, "rematchButton", rematchButton);
+            AssignReference(hudObject, "returnToLobbyButton", returnButton);
+            AssignReference(hudObject, "victoryParticles", victoryParticles);
+            hudObject.ApplyModifiedPropertiesWithoutUndo();
+
+            if (podiumPanel == null || winnerText == null ||
+                rematchButton == null || returnButton == null)
+            {
+                Debug.LogWarning("[ColorFunFlowSetupEditor] Faltan referencias del PodiumPanel en SampleScene.");
+            }
+            if (victoryParticles != null)
+            {
+                ParticleSystem.MainModule main = victoryParticles.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                victoryParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                victoryParticles.transform.SetParent(null, true);
+                victoryParticles.gameObject.SetActive(true);
+                EditorUtility.SetDirty(victoryParticles);
+            }
+
+            EditorUtility.SetDirty(hud);
+        }
+
+        private static GameObject FindSceneGameObject(string objectName)
+        {
+            Transform[] transforms =
+                Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                if (transforms[i] != null && transforms[i].gameObject.name == objectName)
+                    return transforms[i].gameObject;
+            }
+
+            return null;
+        }
+
+        private static T FindSceneComponent<T>(string objectName) where T : Component
+        {
+            T[] components =
+                Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < components.Length; i++)
+            {
+                if (components[i] != null && components[i].gameObject.name == objectName)
+                    return components[i];
+            }
+
+            return null;
+        }
+
+        private static void AssignReference(SerializedObject serializedObject, string propertyName, Object value)
+        {
+            SerializedProperty property = serializedObject.FindProperty(propertyName);
+            if (property != null && value != null)
+                property.objectReferenceValue = value;
         }
 
         private static void SetupGameplayMusic()

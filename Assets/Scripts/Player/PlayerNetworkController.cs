@@ -48,6 +48,12 @@ namespace ColorFun.Player
         [SerializeField] private float slimeThrowDistance = 2.2f;
         [SerializeField] private float slimeZoneDuration = 6.0f;
 
+        [Header("Projectile")]
+        [SerializeField] private NetworkPrefabRef projectilePrefab;
+        [SerializeField, Min(0f)] private float projectileCooldown = 0.45f;
+        [SerializeField, Min(0.1f)] private float projectileSpawnForward = 1.2f;
+        [SerializeField, Min(0.1f)] private float projectileSpawnHeight = 0.9f;
+
         [Header("Hazard & Ghost Prefab")]
         [SerializeField] private float fallDeathY = -3.2f;
         [SerializeField] private NetworkPrefabRef ghostPrefab;
@@ -67,6 +73,7 @@ namespace ColorFun.Player
         [Networked] public PowerUpType EquippedPowerUp { get; set; } = PowerUpType.None;
         [Networked] public int PowerUpCharges { get; set; }
         [Networked] public TickTimer TackleCooldownTimer { get; set; }
+        [Networked] private TickTimer ProjectileCooldownTimer { get; set; }
         [Networked] public TickTimer KnockbackHitstunTimer { get; set; }
         [Networked] private TickTimer CyberSweeperHitCooldownTimer { get; set; }
         [Networked] public int TackleSwingCounter { get; set; }
@@ -92,6 +99,7 @@ namespace ColorFun.Player
         [Networked] private Vector3 DashDirection { get; set; }
         [Networked] private NetworkBool JumpInputWasHeld { get; set; }
         [Networked] private NetworkBool DashInputWasHeld { get; set; }
+        [Networked] private NetworkBool ProjectileInputWasHeld { get; set; }
 
         // Eventos locales para Audio / VFX / HUD
         public event Action OnTacklePerformed;
@@ -270,10 +278,13 @@ namespace ColorFun.Player
             bool hasInput = GetInput(out NetworkInputData input);
             bool jumpHeld = hasInput && input.IsJumpHeld;
             bool dashHeld = hasInput && input.IsDashHeld;
+            bool projectileHeld = hasInput && input.IsProjectileHeld;
             bool jumpPressed = jumpHeld && !JumpInputWasHeld;
             bool dashPressed = dashHeld && !DashInputWasHeld;
+            bool projectilePressed = projectileHeld && !ProjectileInputWasHeld;
             JumpInputWasHeld = jumpHeld;
             DashInputWasHeld = dashHeld;
+            ProjectileInputWasHeld = projectileHeld;
 
             if (_ncc.Grounded)
                 CoyoteTimer = TickTimer.CreateFromSeconds(Runner, coyoteTime);
@@ -335,6 +346,9 @@ namespace ColorFun.Player
 
                 if (input.IsUsePowerUpHeld && EquippedPowerUp != PowerUpType.None && PowerUpCharges > 0)
                     ExecuteEquippedPowerUp();
+
+                if (projectilePressed && ProjectileCooldownTimer.ExpiredOrNotRunning(Runner))
+                    FireProjectile();
             }
 
             ApplyWindStormForce();
@@ -434,6 +448,43 @@ namespace ColorFun.Player
                 Vector3 velocityImpulse = pushDir * tackleHorizontalForce + Vector3.up * tackleUpwardForce;
                 target.ApplyNetworkKnockback(velocityImpulse, tackleHitstunDuration);
             }
+        }
+
+        private void FireProjectile()
+        {
+            if (!projectilePrefab.IsValid)
+            {
+                Debug.LogError($"[{nameof(PlayerNetworkController)}] Projectile prefab is not configured on {name}.", this);
+                return;
+            }
+
+            Vector3 direction = transform.forward;
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.001f)
+                direction = Vector3.forward;
+            direction.Normalize();
+
+            Vector3 spawnPosition = transform.position
+                + transform.forward * projectileSpawnForward
+                + Vector3.up * projectileSpawnHeight;
+            Quaternion rotation = Quaternion.LookRotation(direction, Vector3.up);
+            NetworkObject spawnedObject = Runner.Spawn(projectilePrefab, spawnPosition, rotation);
+            if (spawnedObject == null)
+            {
+                Debug.LogError($"[{nameof(PlayerNetworkController)}] Fusion failed to spawn the projectile for {name}.", this);
+                return;
+            }
+
+            ColorFunProjectile projectile = spawnedObject.GetComponent<ColorFunProjectile>();
+            if (projectile == null)
+            {
+                Runner.Despawn(spawnedObject);
+                Debug.LogError($"[{nameof(PlayerNetworkController)}] Spawned projectile prefab has no {nameof(ColorFunProjectile)}.", this);
+                return;
+            }
+
+            projectile.Initialize(Object.InputAuthority, direction);
+            ProjectileCooldownTimer = TickTimer.CreateFromSeconds(Runner, projectileCooldown);
         }
 
         private void ExecuteEquippedPowerUp()

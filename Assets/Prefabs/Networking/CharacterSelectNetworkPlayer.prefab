@@ -9,8 +9,8 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4330830526675820502}
-  - component: {fileID: 3949109530583670514}
   - component: {fileID: 3521937243576260134}
+  - component: {fileID: 6807106425355241064}
   m_Layer: 0
   m_Name: CharacterSelectNetworkPlayer
   m_TagString: Untagged
@@ -33,18 +33,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &3949109530583670514
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5534301531669792693}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Fusion.NetworkObject
 --- !u!114 &3521937243576260134
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -57,3 +45,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1063c03253111c94eb705c192d1c3c83, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Networking.CharacterSelectNetworkPlayer
+  _SelectedCharacterIndex: 0
+  _IsReady:
+    RawValue: 0
+--- !u!114 &6807106425355241064
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5534301531669792693}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: -1552182283, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Runtime.dll::Fusion.NetworkObject
+  SortKey: 348827360
+  SendPriority: 1
+  EnableInterpolation: 1
+  Flags: 262146
+  NestedObjects: []
+  NetworkedBehaviours:
+  - {fileID: 3521937243576260134}
+  ForceRemoteRenderTimeframe: 0

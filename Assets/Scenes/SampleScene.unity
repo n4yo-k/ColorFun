@@ -8331,7 +8331,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 603670449}
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!199 &237294240
 ParticleSystemRenderer:
@@ -8428,9 +8428,9 @@ ParticleSystem:
   ringBufferMode: 0
   ringBufferLoopRange: {x: 0, y: 1}
   emitterVelocityMode: 1
-  looping: 1
+  looping: 0
   prewarm: 0
-  playOnAwake: 1
+  playOnAwake: 0
   useUnscaledTime: 0
   autoRandomSeed: 1
   startDelay:
@@ -27997,7 +27997,6 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 868591438}
-  - {fileID: 237294239}
   m_Father: {fileID: 240811103}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &610481350
@@ -28338,7 +28337,7 @@ MonoBehaviour:
   winnerText: {fileID: 895710758}
   rematchButton: {fileID: 957261998}
   returnToLobbyButton: {fileID: 257205172}
-  victoryParticles: {fileID: 0}
+  victoryParticles: {fileID: 237294241}
   sfxSource: {fileID: 631580802}
   colorAnnouncedSfx: {fileID: 0}
   urgentTickSfx: {fileID: 0}
@@ -38743,7 +38742,7 @@ MonoBehaviour:
   windStormMechanic: {fileID: 1017225059}
   neonDiscoMechanic: {fileID: 1017225060}
   floatingIslandsMechanic: {fileID: 1017225061}
-  gameplayMusic: {fileID: 0}
+  gameplayMusic: {fileID: 1017225051}
   gameplayMusicVolume: 0.4
   lavaBiomeConfig: {fileID: 11400000, guid: c8cf09ee31fc5624dbfb9eaa8da7b976, type: 2}
   iceBiomeConfig: {fileID: 11400000, guid: a698ecfd58582a64a80210f4075c6c9e, type: 2}
@@ -38871,11 +38870,11 @@ AudioSource:
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
-  m_Resource: {fileID: 0}
+  m_Resource: {fileID: 8300000, guid: 18ed9192d83fc294f86527324e4cacc9, type: 3}
   m_PlayOnAwake: 0
-  m_Volume: 1
+  m_Volume: 0.4
   m_Pitch: 1
-  Loop: 0
+  Loop: 1
   Mute: 0
   Spatialize: 0
   SpatializePostEffects: 0
@@ -86119,3 +86118,4 @@ SceneRoots:
   - {fileID: 274977169}
   - {fileID: 1677114783}
   - {fileID: 658731312}
+  - {fileID: 237294239}

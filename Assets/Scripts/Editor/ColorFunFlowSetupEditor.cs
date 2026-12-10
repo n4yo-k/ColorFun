@@ -21,6 +21,8 @@ namespace ColorFun.Editor
         private const string AnimationsDir = "Assets/3dDesign/Characters";
         private const string PrefabsDir = "Assets/Prefabs/Characters";
         private const string NetPrefabsDir = "Assets/Prefabs/Networking";
+        private const string CharacterSelectNetworkPlayerPrefabPath =
+            NetPrefabsDir + "/CharacterSelectNetworkPlayer.prefab";
         private const string ProjectilePrefabPath = NetPrefabsDir + "/ColorFunProjectile.prefab";
         private const string BlasterModelPath =
             "Assets/3dDesign/blaster/Meshy_AI_Turbo_Blaster_20261203_texture_fbx/Meshy_AI_Turbo_Blaster_20261203_texture.fbx";
@@ -42,16 +44,16 @@ namespace ColorFun.Editor
             if (projectilePrefab == null) return;
             var charPrefabs = CreateCharacterPrefabs(controller, projectilePrefab);
             if (charPrefabs == null) return;
-            var netPlayerPrefab = CreateNetworkPlayerPrefab();
-            if (netPlayerPrefab == null) return;
+            string netPlayerPrefabPath = CreateNetworkPlayerPrefab();
+            if (string.IsNullOrEmpty(netPlayerPrefabPath)) return;
 
             SetupMainMenuScene();
-            CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
+            CreateCharacterSelectScene(charPrefabs);
             SetupSampleScene(charPrefabs);
             SetupBuildSettings();
 
             AssetDatabase.SaveAssets();
-            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab, projectilePrefab);
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefabPath, projectilePrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Setup complete!");
         }
@@ -69,14 +71,14 @@ namespace ColorFun.Editor
             if (projectilePrefab == null) return;
             var charPrefabs = CreateCharacterPrefabs(controller, projectilePrefab);
             if (charPrefabs == null) return;
-            var netPlayerPrefab = CreateNetworkPlayerPrefab();
-            if (netPlayerPrefab == null) return;
+            string netPlayerPrefabPath = CreateNetworkPlayerPrefab();
+            if (string.IsNullOrEmpty(netPlayerPrefabPath)) return;
 
-            CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
+            CreateCharacterSelectScene(charPrefabs);
             SetupSampleScene(charPrefabs);
 
             AssetDatabase.SaveAssets();
-            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab, projectilePrefab);
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefabPath, projectilePrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Current character and gameplay setup complete!");
         }
@@ -579,9 +581,9 @@ namespace ColorFun.Editor
             }
         }
 
-        private static NetworkObject CreateNetworkPlayerPrefab()
+        private static string CreateNetworkPlayerPrefab()
         {
-            string path = $"{NetPrefabsDir}/CharacterSelectNetworkPlayer.prefab";
+            string path = CharacterSelectNetworkPlayerPrefabPath;
             var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             GameObject prefabContents = existing != null
                 ? PrefabUtility.LoadPrefabContents(path)
@@ -615,14 +617,16 @@ namespace ColorFun.Editor
 
                 AssetDatabase.SaveAssets();
 
-                NetworkObject savedNetworkObject = saved.GetComponent<NetworkObject>();
-                if (savedNetworkObject == null || saved.GetComponent<CharacterSelectNetworkPlayer>() == null)
+                GameObject savedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (savedPrefab == null ||
+                    savedPrefab.GetComponent<NetworkObject>() == null ||
+                    savedPrefab.GetComponent<CharacterSelectNetworkPlayer>() == null)
                 {
                     Debug.LogError("[ColorFunFlowSetupEditor] Saved prefab is missing NetworkObject or CharacterSelectNetworkPlayer.");
-                    return null;
+                    return string.Empty;
                 }
 
-                return savedNetworkObject;
+                return path;
             }
             finally
             {
@@ -643,30 +647,60 @@ namespace ColorFun.Editor
         }
 
         private static void RebuildAndValidatePrefabTable(
-            GameObject[] characterPrefabs, NetworkObject characterSelectPrefab,
+            GameObject[] characterPrefabs, string characterSelectPrefabPath,
             GameObject projectilePrefab)
         {
-            NetworkProjectConfigUtilities.RebuildPrefabTable();
             bool allRegistered = true;
+            var characterPrefabPaths = new string[characterPrefabs.Length];
 
             for (int i = 0; i < characterPrefabs.Length; i++)
             {
-                string path = AssetDatabase.GetAssetPath(characterPrefabs[i]);
-                if (NetworkProjectConfigUtilities.TryGetPrefabId(path, out _)) continue;
+                GameObject characterPrefab = characterPrefabs[i];
+                if (characterPrefab != null)
+                    characterPrefabPaths[i] = AssetDatabase.GetAssetPath(characterPrefab);
+
+                if (!string.IsNullOrEmpty(characterPrefabPaths[i])) continue;
+
+                Debug.LogError($"[ColorFunFlowSetupEditor] Could not resolve character prefab path at index {i}.");
+                allRegistered = false;
+            }
+
+            string projectilePath = projectilePrefab != null
+                ? AssetDatabase.GetAssetPath(projectilePrefab)
+                : string.Empty;
+            if (string.IsNullOrEmpty(projectilePath))
+            {
+                Debug.LogError("[ColorFunFlowSetupEditor] Could not resolve ColorFunProjectile prefab path.");
+                allRegistered = false;
+            }
+
+            if (string.IsNullOrEmpty(characterSelectPrefabPath))
+            {
+                Debug.LogError("[ColorFunFlowSetupEditor] Could not resolve CharacterSelectNetworkPlayer prefab path.");
+                allRegistered = false;
+            }
+
+            NetworkProjectConfigUtilities.RebuildPrefabTable();
+
+            for (int i = 0; i < characterPrefabPaths.Length; i++)
+            {
+                string path = characterPrefabPaths[i];
+                if (string.IsNullOrEmpty(path) || NetworkProjectConfigUtilities.TryGetPrefabId(path, out _))
+                    continue;
 
                 Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el prefab de personaje: {path}");
                 allRegistered = false;
             }
 
-            string networkPlayerPath = AssetDatabase.GetAssetPath(characterSelectPrefab.gameObject);
-            if (!NetworkProjectConfigUtilities.TryGetPrefabId(networkPlayerPath, out _))
+            if (!string.IsNullOrEmpty(characterSelectPrefabPath) &&
+                !NetworkProjectConfigUtilities.TryGetPrefabId(characterSelectPrefabPath, out _))
             {
-                Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el prefab de selección: {networkPlayerPath}");
+                Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el prefab de selección: {characterSelectPrefabPath}");
                 allRegistered = false;
             }
 
-            string projectilePath = AssetDatabase.GetAssetPath(projectilePrefab);
-            if (!NetworkProjectConfigUtilities.TryGetPrefabId(projectilePath, out _))
+            if (!string.IsNullOrEmpty(projectilePath) &&
+                !NetworkProjectConfigUtilities.TryGetPrefabId(projectilePath, out _))
             {
                 Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el proyectil: {projectilePath}");
                 allRegistered = false;
@@ -754,7 +788,7 @@ namespace ColorFun.Editor
             return go.GetComponent<Button>();
         }
 
-        private static void CreateCharacterSelectScene(GameObject[] charPrefabs, NetworkObject netPlayerPrefab)
+        private static void CreateCharacterSelectScene(GameObject[] charPrefabs)
         {
             string scenePath = "Assets/Scenes/CharacterSelect.unity";
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);

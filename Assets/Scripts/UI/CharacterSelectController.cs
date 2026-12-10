@@ -9,6 +9,9 @@ namespace ColorFun.UI
 {
     public class CharacterSelectController : MonoBehaviour
     {
+        private const float PreviewCharacterHeight = 2.2f;
+        private const float PreviewPlatformTopY = 0.12f;
+
         [Header("3D Character Display")]
         [SerializeField] private Transform previewSpawnPoint;
         [SerializeField] private GameObject[] characterPrefabs;
@@ -169,15 +172,51 @@ namespace ColorFun.UI
             }
 
             Renderer[] renderers = preview.GetComponentsInChildren<Renderer>(true);
+            Bounds bounds = default;
+            bool hasBounds = false;
             for (int i = 0; i < renderers.Length; i++)
             {
                 if (renderers[i] == null) continue;
                 renderers[i].enabled = true;
                 renderers[i].forceRenderingOff = false;
+                if (!hasBounds)
+                {
+                    bounds = renderers[i].bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderers[i].bounds);
+                }
             }
 
             if (renderers.Length == 0)
+            {
                 Debug.LogError($"[CharacterSelectController] {preview.name} has no renderers to display.", preview);
+                return;
+            }
+
+            if (!hasBounds || bounds.size.y <= 0.001f) return;
+
+            preview.transform.localScale *= PreviewCharacterHeight / bounds.size.y;
+
+            hasBounds = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] == null) continue;
+                if (!hasBounds)
+                {
+                    bounds = renderers[i].bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderers[i].bounds);
+                }
+            }
+
+            if (hasBounds)
+                preview.transform.position += Vector3.up * (PreviewPlatformTopY - bounds.min.y);
         }
 
         private void BuildCharacterRoster()
@@ -283,9 +322,9 @@ namespace ColorFun.UI
             Camera previewCamera = Camera.main;
             if (previewCamera != null)
             {
-                previewCamera.transform.position = new Vector3(0f, 1.45f, -4.8f);
-                previewCamera.transform.LookAt(new Vector3(0f, 0.95f, 0f));
-                previewCamera.fieldOfView = 38f;
+                previewCamera.transform.position = new Vector3(0f, 1.55f, -6f);
+                previewCamera.transform.LookAt(new Vector3(0f, 1f, 0f));
+                previewCamera.fieldOfView = 42f;
                 previewCamera.clearFlags = CameraClearFlags.SolidColor;
                 previewCamera.backgroundColor = new Color(0.025f, 0.035f, 0.08f);
             }

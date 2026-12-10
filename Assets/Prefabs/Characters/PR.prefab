@@ -540,97 +540,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 350101225453814899}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1475591770281648581
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 4740549654530127447}
-  - component: {fileID: 1204047745988101713}
-  - component: {fileID: 4574486332158698083}
-  m_Layer: 0
-  m_Name: ColorFunBlaster
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &4740549654530127447
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1475591770281648581}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0.5063556, y: -0.5133506, z: 0.4862939, w: 0.49355185}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 23.170187, y: 23.170187, z: 23.170187}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 3378123496953302825}
-  m_Father: {fileID: 2619860844793547253}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!33 &1204047745988101713
-MeshFilter:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1475591770281648581}
-  m_Mesh: {fileID: 5461320835613783329, guid: 9968bebd1479d7b41a0af08462abe01a, type: 3}
---- !u!23 &4574486332158698083
-MeshRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1475591770281648581}
-  m_Enabled: 1
-  m_CastShadows: 1
-  m_ReceiveShadows: 1
-  m_DynamicOccludee: 1
-  m_StaticShadowCaster: 0
-  m_MotionVectors: 1
-  m_LightProbeUsage: 1
-  m_ReflectionProbeUsage: 1
-  m_RayTracingMode: 2
-  m_RayTraceProcedural: 0
-  m_RayTracingAccelStructBuildFlagsOverride: 0
-  m_RayTracingAccelStructBuildFlags: 1
-  m_SmallMeshCulling: 1
-  m_ForceMeshLod: -1
-  m_MeshLodSelectionBias: 0
-  m_RenderingLayerMask: 1
-  m_RendererPriority: 0
-  m_Materials:
-  - {fileID: 2100000, guid: 62a8b3885cacfac48859f98ccce3880e, type: 2}
-  m_StaticBatchInfo:
-    firstSubMesh: 0
-    subMeshCount: 0
-  m_StaticBatchRoot: {fileID: 0}
-  m_ProbeAnchor: {fileID: 0}
-  m_LightProbeVolumeOverride: {fileID: 0}
-  m_ScaleInLightmap: 1
-  m_ReceiveGI: 1
-  m_PreserveUVs: 0
-  m_IgnoreNormalsForChartDetection: 0
-  m_ImportantGI: 0
-  m_StitchLightmapSeams: 1
-  m_SelectedEditorRenderState: 3
-  m_MinimumChartSize: 4
-  m_AutoUVMaxDistance: 0.5
-  m_AutoUVMaxAngle: 89
-  m_LightmapParameters: {fileID: 0}
-  m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: 0
-  m_SortingLayer: 0
-  m_SortingOrder: 0
-  m_MaskInteraction: 0
-  m_AdditionalVertexStreams: {fileID: 0}
 --- !u!1 &1587520593429648873
 GameObject:
   m_ObjectHideFlags: 0
@@ -963,37 +872,6 @@ Transform:
   m_Children:
   - {fileID: 332848205725373588}
   m_Father: {fileID: 4344077356484625973}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &2820018445620552942
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 3378123496953302825}
-  m_Layer: 0
-  m_Name: Muzzle
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &3378123496953302825
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2820018445620552942}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0.000000029802315, y: 0.70710677, z: -0.000000038184215, w: 0.7071067}
-  m_LocalPosition: {x: 0.010591213, y: 0.000017203965, z: -0.00001721112}
-  m_LocalScale: {x: 0.043158878, y: 0.043158855, z: 0.04315884}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 4740549654530127447}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &3046362356828789645
 GameObject:
@@ -1884,7 +1762,7 @@ MonoBehaviour:
   projectileCooldown: 0.45
   projectileSpawnForward: 1.2
   projectileSpawnHeight: 0.9
-  blasterMuzzle: {fileID: 3378123496953302825}
+  blasterMuzzle: {fileID: 0}
   fallDeathY: -3.5
   ghostPrefab:
     RawGuidValue: 00000000000000000000000000000000
@@ -1960,8 +1838,7 @@ Transform:
   m_LocalPosition: {x: -0.00000001510329, y: 0.0019543068, z: 0.000000024549665}
   m_LocalScale: {x: 1.0000001, y: 1.0000001, z: 1.0000001}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 4740549654530127447}
+  m_Children: []
   m_Father: {fileID: 5071232942757908497}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &6021961205887214450

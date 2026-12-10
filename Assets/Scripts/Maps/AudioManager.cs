@@ -21,6 +21,7 @@ namespace ColorFun.Maps
         private AudioClip _proceduralAcidBubbleClip;
         private AudioClip _proceduralTrampolineBounceClip;
         private AudioClip _proceduralAbyssAmbientClip;
+        private AudioClip _proceduralCyberImpactClip;
         private AudioSource _abyssAmbientSource;
 
         private void Awake()
@@ -153,6 +154,46 @@ namespace ColorFun.Maps
 
             if (!_abyssAmbientSource.isPlaying)
                 _abyssAmbientSource.Play();
+        }
+
+        public void PlayCyberSweeperImpact()
+        {
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null)
+            {
+                Debug.LogError("[AudioManager] Falta AudioSource para reproducir el impacto de los Sweepers.", this);
+                return;
+            }
+
+            if (_proceduralCyberImpactClip == null)
+            {
+                const float duration = 0.22f;
+                int sampleCount = Mathf.CeilToInt(SampleRate * duration);
+                float[] samples = new float[sampleCount];
+                uint noiseState = 271828183u;
+                float phase = 0f;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    float t = i / (float)SampleRate;
+                    float normalized = t / duration;
+                    float frequency = Mathf.Lerp(740f, 165f, normalized);
+                    phase += 2f * Mathf.PI * frequency / SampleRate;
+                    noiseState = noiseState * 1664525u + 1013904223u;
+                    float noise = ((noiseState >> 8) / 8388607.5f) - 1f;
+                    float envelope = Mathf.Pow(1f - normalized, 7f) *
+                                     Mathf.Min(1f, normalized * 120f);
+                    float metallicHit = Mathf.Sin(phase) * 0.64f +
+                                        Mathf.Sin(phase * 2.73f) * 0.2f +
+                                        noise * 0.24f;
+                    samples[i] = Mathf.Clamp(metallicHit * envelope, -1f, 1f);
+                }
+
+                _proceduralCyberImpactClip = AudioClip.Create(
+                    "Cyber_Sweeper_Metal_Impact", sampleCount, 1, SampleRate, false);
+                _proceduralCyberImpactClip.SetData(samples, 0);
+            }
+
+            audioSource.PlayOneShot(_proceduralCyberImpactClip, proceduralVolume);
         }
 
         private AudioClip GetProceduralAbyssAmbient()
@@ -334,6 +375,7 @@ namespace ColorFun.Maps
             if (_proceduralAcidBubbleClip != null) Destroy(_proceduralAcidBubbleClip);
             if (_proceduralTrampolineBounceClip != null) Destroy(_proceduralTrampolineBounceClip);
             if (_proceduralAbyssAmbientClip != null) Destroy(_proceduralAbyssAmbientClip);
+            if (_proceduralCyberImpactClip != null) Destroy(_proceduralCyberImpactClip);
         }
     }
 }

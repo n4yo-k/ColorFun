@@ -59,6 +59,7 @@ namespace ColorFun.Player
         [Networked] public int PowerUpCharges { get; set; }
         [Networked] public TickTimer TackleCooldownTimer { get; set; }
         [Networked] public TickTimer KnockbackHitstunTimer { get; set; }
+        [Networked] private TickTimer CyberSweeperHitCooldownTimer { get; set; }
         [Networked] public int TackleSwingCounter { get; set; }
         [Networked] public int PowerUpUseCounter { get; set; }
         [Networked] public int PowerUpPickupCounter { get; set; }
@@ -436,6 +437,23 @@ namespace ColorFun.Player
             KnockbackHitstunTimer = TickTimer.CreateFromSeconds(Runner, hitstunSeconds);
         }
 
+        public bool ApplyCyberSweeperHit(Vector3 velocityImpulse, float cooldownSeconds,
+            float hitstunSeconds)
+        {
+            if (!Object.HasStateAuthority || !IsAlive || IsInLobby ||
+                !CyberSweeperHitCooldownTimer.ExpiredOrNotRunning(Runner))
+                return false;
+
+            CyberSweeperHitCooldownTimer = TickTimer.CreateFromSeconds(Runner, cooldownSeconds);
+            _ncc.Velocity += velocityImpulse;
+
+            float remainingStun = KnockbackHitstunTimer.RemainingTime(Runner) ?? 0f;
+            if (remainingStun < hitstunSeconds)
+                KnockbackHitstunTimer = TickTimer.CreateFromSeconds(Runner, hitstunSeconds);
+
+            return true;
+        }
+
         public void ApplyElectricShock(int cycle, float stunSeconds)
         {
             if (!Object.HasStateAuthority || !IsAlive || LastElectricShockCycle == cycle)
@@ -518,6 +536,7 @@ namespace ColorFun.Player
             ResetLavaExposure();
             TackleCooldownTimer = TickTimer.None;
             KnockbackHitstunTimer = TickTimer.None;
+            CyberSweeperHitCooldownTimer = TickTimer.None;
             _ncc.Velocity = Vector3.zero;
             _ncc.Teleport(position, Quaternion.identity);
             ApplyAliveVisualState(IsAlive);
@@ -542,6 +561,7 @@ namespace ColorFun.Player
                 ResetLavaExposure();
                 TackleCooldownTimer = TickTimer.None;
                 KnockbackHitstunTimer = TickTimer.None;
+                CyberSweeperHitCooldownTimer = TickTimer.None;
 
                 LobbyAndRespawnManager lobbyManager = FindAnyObjectByType<LobbyAndRespawnManager>();
                 Vector3 spawnPos = returnToLobby && lobbyManager != null

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c7c87578f47456b975cbe8b6a15f532, type: 3}
+  m_Name: CyberSweepers
+  m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.MapThemeData
+  mapName: "F\xE1brica Cibern\xE9tica"
+  specialMechanic: 6
+  skyColor: {r: 0.018, g: 0.035, b: 0.11, a: 1}
+  fogColor: {r: 0.006, g: 0.012, b: 0.04, a: 1}
+  fogDensity: 0.014
+  skyboxMaterial: {fileID: 2100000, guid: 4228807c4dfa9f74a8aa336677ae37a4, type: 2}
+  directionalLightColor: {r: 0.18, g: 0.58, b: 0.92, a: 1}
+  directionalLightIntensity: 1.3
+  stadiumRingColor: {r: 1, g: 0.045, b: 0.62, a: 1}
+  environmentMaterial: {fileID: 2100000, guid: 6dd0f74ae650268438de9c7ddb9a2811, type: 2}
+  hazardMaterial: {fileID: 2100000, guid: e30ec9af13ff36a4e9b3c13ff9ee8e64, type: 2}
+  gravityMultiplier: 1
+  frictionMultiplier: 1
+  mapStartClip: {fileID: 0}

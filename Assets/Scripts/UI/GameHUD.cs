@@ -47,6 +47,8 @@ namespace ColorFun.UI
         [Header("Eliminated Lobby Panel")]
         [SerializeField] private GameObject eliminatedPanelRoot;
         [SerializeField] private Text eliminatedPanelText;
+        [SerializeField] private Button deathReturnToMenuButton;
+        [SerializeField] private Button deathRetryButton;
 
         [Header("Timer Pulse Tuning (Últimos 1.5s)")]
         [SerializeField] private float urgentPulseThreshold = 1.5f;
@@ -96,6 +98,7 @@ namespace ColorFun.UI
         private int _lastUrgentSecond = -1;
         private bool _eventsBound;
         private bool _winnerCelebrationShown;
+        private bool _waitingForNextRound;
         private MatchState _lastVisibleState = (MatchState)byte.MaxValue;
         private readonly StringBuilder _lobbyBuilder = new StringBuilder(256);
         private AudioClip _fallbackCollapseWarningSfx;
@@ -234,7 +237,7 @@ namespace ColorFun.UI
         {
             if (_localPlayer == null)
             {
-                PlayerNetworkController[] players = FindObjectsByType<PlayerNetworkController>(FindObjectsSortMode.None);
+                PlayerNetworkController[] players = FindObjectsByType<PlayerNetworkController>();
                 for (int i = 0; i < players.Length; i++)
                 {
                     if (players[i] != null && players[i].HasInputAuthority)
@@ -248,7 +251,7 @@ namespace ColorFun.UI
 
             if (_localGhost == null && _localPlayer != null && !_localPlayer.IsAlive)
             {
-                GhostNetworkController[] ghosts = FindObjectsByType<GhostNetworkController>(FindObjectsSortMode.None);
+                GhostNetworkController[] ghosts = FindObjectsByType<GhostNetworkController>();
                 for (int i = 0; i < ghosts.Length; i++)
                 {
                     if (ghosts[i] != null && ghosts[i].HasInputAuthority)
@@ -278,13 +281,13 @@ namespace ColorFun.UI
                 return;
             }
 
-            if (state == MatchState.GameOver) return;
-
             if (roundNumberText != null)
                 roundNumberText.text = $"Ronda {gameManager.CurrentRoundNumber}";
 
             if (livingPlayersText != null)
                 livingPlayersText.text = $"Vivos: {gameManager.LivingPlayersCount}/{gameManager.ConnectedPlayersCount}";
+
+            if (state == MatchState.GameOver) return;
 
             if (stateBannerText != null)
             {
@@ -759,7 +762,7 @@ namespace ColorFun.UI
             panelRect.anchorMin = panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.pivot = new Vector2(0.5f, 0.5f);
             panelRect.anchoredPosition = Vector2.zero;
-            panelRect.sizeDelta = new Vector2(460f, 160f);
+            panelRect.sizeDelta = new Vector2(540f, 260f);
 
             if (eliminatedPanelText == null)
             {
@@ -773,30 +776,112 @@ namespace ColorFun.UI
                 }
             }
 
-            eliminatedPanelText.text = "ELIMINADO\nESPERANDO SIGUIENTE RONDA";
+            eliminatedPanelText.text = "¡MORISTE!";
             eliminatedPanelText.font = safeColorText != null && safeColorText.font != null
                 ? safeColorText.font
                 : Resources.GetBuiltinResource<Font>("Arial.ttf");
-            eliminatedPanelText.fontSize = 28;
+            eliminatedPanelText.fontSize = 30;
             eliminatedPanelText.fontStyle = FontStyle.Bold;
             eliminatedPanelText.alignment = TextAnchor.MiddleCenter;
             eliminatedPanelText.color = Color.white;
             eliminatedPanelText.raycastTarget = false;
 
             RectTransform textRect = eliminatedPanelText.rectTransform;
-            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMin = new Vector2(0f, 0.4f);
             textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(18f, 12f);
+            textRect.offsetMin = new Vector2(18f, 4f);
             textRect.offsetMax = new Vector2(-18f, -12f);
+
+            deathReturnToMenuButton = EnsureEliminatedPanelButton(
+                "ReturnToMenuButton", "Volver al Menú", new Vector2(-120f, 28f));
+            deathRetryButton = EnsureEliminatedPanelButton(
+                "RetryButton", "Reintentar", new Vector2(120f, 28f));
+            deathReturnToMenuButton.onClick.RemoveListener(OnDeathReturnToMenuClicked);
+            deathReturnToMenuButton.onClick.AddListener(OnDeathReturnToMenuClicked);
+            deathRetryButton.onClick.RemoveListener(OnDeathRetryClicked);
+            deathRetryButton.onClick.AddListener(OnDeathRetryClicked);
             eliminatedPanelRoot.SetActive(false);
+        }
+
+        private Button EnsureEliminatedPanelButton(string objectName, string label, Vector2 position)
+        {
+            Transform existing = eliminatedPanelRoot.transform.Find(objectName);
+            GameObject buttonObject = existing != null
+                ? existing.gameObject
+                : new GameObject(objectName, typeof(RectTransform), typeof(CanvasRenderer),
+                    typeof(Image), typeof(Button));
+            buttonObject.transform.SetParent(eliminatedPanelRoot.transform, false);
+
+            Image image = buttonObject.GetComponent<Image>();
+            image.color = new Color(0.2f, 0.45f, 0.95f, 1f);
+            image.raycastTarget = true;
+
+            Button button = buttonObject.GetComponent<Button>();
+            button.targetGraphic = image;
+            RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+            buttonRect.anchorMin = buttonRect.anchorMax = new Vector2(0.5f, 0f);
+            buttonRect.pivot = new Vector2(0.5f, 0f);
+            buttonRect.anchoredPosition = position;
+            buttonRect.sizeDelta = new Vector2(210f, 46f);
+
+            Text labelText = buttonObject.GetComponentInChildren<Text>(true);
+            if (labelText == null)
+            {
+                GameObject textObject = new GameObject("Label",
+                    typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+                textObject.transform.SetParent(buttonObject.transform, false);
+                labelText = textObject.GetComponent<Text>();
+            }
+
+            labelText.text = label;
+            labelText.font = eliminatedPanelText.font;
+            labelText.fontSize = 19;
+            labelText.fontStyle = FontStyle.Bold;
+            labelText.alignment = TextAnchor.MiddleCenter;
+            labelText.color = Color.white;
+            labelText.raycastTarget = false;
+            RectTransform labelRect = labelText.rectTransform;
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = Vector2.zero;
+            labelRect.offsetMax = Vector2.zero;
+            return button;
         }
 
         private void UpdateEliminatedPanel()
         {
             if (eliminatedPanelRoot == null) return;
-            bool show = _localPlayer != null && !_localPlayer.IsAlive && _localPlayer.IsInLobby;
+            bool show = _localPlayer != null && !_localPlayer.IsAlive;
             if (eliminatedPanelRoot.activeSelf != show)
                 eliminatedPanelRoot.SetActive(show);
+
+            if (!show)
+            {
+                _waitingForNextRound = false;
+                if (deathRetryButton != null)
+                    deathRetryButton.gameObject.SetActive(true);
+                return;
+            }
+
+            int reachedRound = gameManager != null ? gameManager.CurrentRoundNumber : 0;
+            string status = GameSessionConfig.IsMultiplayer
+                ? _waitingForNextRound
+                    ? "\nEsperando el fin de ronda..."
+                    : "\nPulsa Reintentar para esperar la ronda."
+                : string.Empty;
+            eliminatedPanelText.text = $"¡MORISTE!\nRonda alcanzada: {reachedRound}{status}";
+
+            if (deathRetryButton != null)
+            {
+                SetButtonLabel(deathRetryButton,
+                    GameSessionConfig.IsMultiplayer ? "Esperar fin de ronda" : "Reintentar");
+                deathRetryButton.gameObject.SetActive(!_waitingForNextRound);
+            }
+
+            if (gameplayHudRoot != null)
+                gameplayHudRoot.SetActive(false);
+            if (podiumPanelRoot != null)
+                podiumPanelRoot.SetActive(false);
         }
 
         private void HandleCollapseWarning() => PlaySfx(collapseWarningSfx ?? _fallbackCollapseWarningSfx);
@@ -918,6 +1003,28 @@ namespace ColorFun.UI
         {
             ResolveLocalActors();
             RestoreLocalCameraTarget();
+            if (gameManager != null)
+                gameManager.RequestRematch();
+        }
+
+        private void OnDeathReturnToMenuClicked()
+        {
+            if (gameManager != null)
+                gameManager.ReturnToMainMenu();
+            else
+                SceneManager.LoadScene("MainMenu");
+        }
+
+        private void OnDeathRetryClicked()
+        {
+            ResolveLocalActors();
+            if (GameSessionConfig.IsMultiplayer)
+            {
+                _waitingForNextRound = true;
+                UpdateEliminatedPanel();
+                return;
+            }
+
             if (gameManager != null)
                 gameManager.RequestRematch();
         }

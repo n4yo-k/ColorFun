@@ -30,9 +30,9 @@ namespace ColorFun.Networking
         private void Update()
         {
             if (UnifiedInput.GetKeyDown(KeyCode.Space)) _queuedJump = true;
-            if (UnifiedInput.GetKeyDown(KeyCode.F) || UnifiedInput.GetKeyDown(KeyCode.Mouse0)) _queuedTackle = true;
-            if (UnifiedInput.GetKeyDown(KeyCode.E)) _queuedProjectile = true;
-            if (UnifiedInput.GetKeyDown(KeyCode.Mouse1)) _queuedUsePowerUp = true;
+            if (UnifiedInput.GetKeyDown(KeyCode.T)) _queuedTackle = true;
+            if (UnifiedInput.GetKeyDown(KeyCode.F) || UnifiedInput.GetKeyDown(KeyCode.Mouse0)) _queuedProjectile = true;
+            if (UnifiedInput.GetKeyDown(KeyCode.E) || UnifiedInput.GetKeyDown(KeyCode.Mouse1)) _queuedUsePowerUp = true;
             if (UnifiedInput.GetKeyDown(KeyCode.LeftControl)) _queuedDash = true;
         }
 

@@ -22,6 +22,11 @@ namespace ColorFun.Editor
         private const string PrefabsDir = "Assets/Prefabs/Characters";
         private const string NetPrefabsDir = "Assets/Prefabs/Networking";
         private const string ProjectilePrefabPath = NetPrefabsDir + "/ColorFunProjectile.prefab";
+        private const string BlasterModelPath =
+            "Assets/3dDesign/blaster/Meshy_AI_Turbo_Blaster_20261203_texture_fbx/Meshy_AI_Turbo_Blaster_20261203_texture.fbx";
+        private const string BlasterTexturePath =
+            "Assets/3dDesign/blaster/Meshy_AI_Turbo_Blaster_20261203_texture_fbx/Meshy_AI_Turbo_Blaster_20261203_texture.png";
+        private const string BlasterMaterialPath = "Assets/Prefabs/Visuals/ColorFunBlaster.mat";
         private const string UiButtonsDir = "Assets/UI/Buttons";
 
         [MenuItem("ColorFun/Setup Full Character & Menu Flow")]
@@ -222,6 +227,16 @@ namespace ColorFun.Editor
                 return null;
             }
 
+            GameObject blasterModel = AssetDatabase.LoadAssetAtPath<GameObject>(BlasterModelPath);
+            if (blasterModel == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Blaster model not found: {BlasterModelPath}");
+                return null;
+            }
+            Material blasterMaterial = CreateBlasterMaterial();
+            if (blasterMaterial == null)
+                return null;
+
             var projectilePrefabRef = new NetworkPrefabRef(projectileGuid);
             string[] names = GameSessionConfig.CharacterNames;
             var prefabs = new GameObject[names.Length];
@@ -254,6 +269,15 @@ namespace ColorFun.Editor
                 CharacterController characterController = instance.GetComponent<CharacterController>();
                 if (characterController == null)
                     characterController = instance.AddComponent<CharacterController>();
+
+                Transform blasterMuzzle = AttachBlasterAccessory(
+                    instance, animator, characterController, blasterModel, blasterMaterial);
+                if (blasterMuzzle == null)
+                {
+                    Object.DestroyImmediate(instance);
+                    return null;
+                }
+
                 if (instance.GetComponent<NetworkObject>() == null)
                     instance.AddComponent<NetworkObject>();
                 PlayerNetworkController playerController = instance.GetComponent<PlayerNetworkController>();
@@ -263,15 +287,22 @@ namespace ColorFun.Editor
                 var playerControllerSerialized = new SerializedObject(playerController);
                 SerializedProperty projectileProperty =
                     playerControllerSerialized.FindProperty("projectilePrefab");
-                if (projectileProperty == null)
+                SerializedProperty muzzleProperty =
+                    playerControllerSerialized.FindProperty("blasterMuzzle");
+                if (projectileProperty == null || muzzleProperty == null)
                 {
-                    Debug.LogError($"[ColorFunFlowSetupEditor] projectilePrefab field not found on {charName}.");
+                    Debug.LogError($"[ColorFunFlowSetupEditor] Projectile or muzzle field not found on {charName}.");
                     Object.DestroyImmediate(instance);
                     return null;
                 }
 
-                projectileProperty.boxedValue = projectilePrefabRef;
-                playerControllerSerialized.ApplyModifiedPropertiesWithoutUndo();
+                if (!TrySetNetworkPrefabRef(projectileProperty, projectilePrefabRef, charName))
+                {
+                    Object.DestroyImmediate(instance);
+                    return null;
+                }
+                muzzleProperty.objectReferenceValue = blasterMuzzle;
+                playerControllerSerialized.ApplyModifiedProperties();
 
                 AssignTexturesIfAny(instance, charName);
 
@@ -286,6 +317,196 @@ namespace ColorFun.Editor
             }
 
             return prefabs;
+        }
+
+        private static unsafe bool TrySetNetworkPrefabRef(
+            SerializedProperty property, NetworkPrefabRef prefabRef, string characterName)
+        {
+            if (property == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] projectilePrefab SerializedProperty is missing on {characterName}.");
+                return false;
+            }
+
+            SerializedProperty rawGuidProperty =
+                property.FindPropertyRelative(nameof(NetworkPrefabRef.RawGuidValue));
+            if (rawGuidProperty == null || !rawGuidProperty.isFixedBuffer || rawGuidProperty.fixedBufferSize < 2)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] NetworkPrefabRef GUID buffer is invalid on {characterName}.");
+                return false;
+            }
+
+            rawGuidProperty.GetFixedBufferElementAtIndex(0).longValue = prefabRef.RawGuidValue[0];
+            rawGuidProperty.GetFixedBufferElementAtIndex(1).longValue = prefabRef.RawGuidValue[1];
+            return true;
+        }
+
+        private static Transform AttachBlasterAccessory(
+            GameObject character, Animator animator, CharacterController characterController,
+            GameObject blasterModel, Material blasterMaterial)
+        {
+            if (animator == null || animator.avatar == null ||
+                !animator.avatar.isValid || !animator.avatar.isHuman)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] {character.name} needs a valid Humanoid Avatar for the blaster.");
+                return null;
+            }
+
+            Transform rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (rightHand == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] RightHand bone not found on {character.name}.");
+                return null;
+            }
+
+            Vector3 modelForwardAxis = GetBlasterForwardAxis(blasterModel);
+            Quaternion modelAxisCorrection = Quaternion.FromToRotation(modelForwardAxis, Vector3.forward);
+            GameObject accessory = Object.Instantiate(blasterModel, rightHand, false);
+            accessory.name = "ColorFunBlaster";
+            accessory.transform.localPosition = Vector3.zero;
+            accessory.transform.localRotation =
+                Quaternion.Inverse(rightHand.rotation) * character.transform.rotation * modelAxisCorrection;
+            accessory.transform.localScale = Vector3.one;
+
+            Renderer[] renderers = accessory.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Blaster model has no Renderer: {BlasterModelPath}");
+                Object.DestroyImmediate(accessory);
+                return null;
+            }
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] == null) continue;
+                Material[] materials = renderers[i].sharedMaterials;
+                if (materials.Length == 0)
+                {
+                    renderers[i].sharedMaterial = blasterMaterial;
+                    continue;
+                }
+                for (int j = 0; j < materials.Length; j++)
+                    materials[j] = blasterMaterial;
+                renderers[i].sharedMaterials = materials;
+            }
+
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null)
+                    bounds.Encapsulate(renderers[i].bounds);
+            }
+
+            float currentLength = bounds.size.z;
+            if (currentLength <= 0.001f)
+                currentLength = Mathf.Max(bounds.size.x, bounds.size.y);
+            float targetLength = characterController.height * 0.22f;
+            if (currentLength > 0.001f && targetLength > 0.001f)
+                accessory.transform.localScale *= targetLength / currentLength;
+
+            bounds = GetCombinedRendererBounds(renderers);
+            Vector3 characterForward = character.transform.forward.normalized;
+            float maxForward = Vector3.Dot(bounds.center, characterForward)
+                + Vector3.Dot(new Vector3(
+                    Mathf.Abs(characterForward.x),
+                    Mathf.Abs(characterForward.y),
+                    Mathf.Abs(characterForward.z)), bounds.extents);
+            Vector3 muzzlePosition = bounds.center
+                + characterForward * (maxForward - Vector3.Dot(bounds.center, characterForward) + 0.025f);
+
+            GameObject muzzleObject = new GameObject("Muzzle");
+            Transform muzzle = muzzleObject.transform;
+            muzzle.SetParent(accessory.transform, true);
+            muzzle.position = muzzlePosition;
+            muzzle.rotation = Quaternion.LookRotation(characterForward, Vector3.up);
+            return muzzle;
+        }
+
+        private static Material CreateBlasterMaterial()
+        {
+            EnsureDir("Assets/Prefabs/Visuals");
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null)
+            {
+                Debug.LogError("[ColorFunFlowSetupEditor] Could not find a supported shader for the blaster.");
+                return null;
+            }
+
+            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(BlasterTexturePath);
+            if (texture == null)
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Blaster texture not found: {BlasterTexturePath}");
+                return null;
+            }
+
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(BlasterMaterialPath);
+            if (material == null)
+            {
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, BlasterMaterialPath);
+            }
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+            if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Vector3 GetBlasterForwardAxis(GameObject model)
+        {
+            MeshFilter[] meshFilters = model.GetComponentsInChildren<MeshFilter>(true);
+            MeshFilter largestFilter = null;
+            float largestMeshSize = 0f;
+            for (int i = 0; i < meshFilters.Length; i++)
+            {
+                Mesh mesh = meshFilters[i].sharedMesh;
+                if (mesh == null) continue;
+
+                float meshSize = mesh.bounds.size.sqrMagnitude;
+                if (meshSize <= largestMeshSize) continue;
+                largestMeshSize = meshSize;
+                largestFilter = meshFilters[i];
+            }
+
+            if (largestFilter == null || largestFilter.sharedMesh == null)
+                return Vector3.forward;
+
+            Vector3 size = largestFilter.sharedMesh.bounds.size;
+            Vector3 meshAxis = size.x >= size.y && size.x >= size.z
+                ? Vector3.right
+                : size.y >= size.z ? Vector3.up : Vector3.forward;
+            return model.transform.worldToLocalMatrix.MultiplyVector(
+                largestFilter.transform.localToWorldMatrix.MultiplyVector(meshAxis)).normalized;
+        }
+
+        private static Bounds GetCombinedRendererBounds(Renderer[] renderers)
+        {
+            Bounds bounds = default;
+            bool hasBounds = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer targetRenderer = renderers[i];
+                if (targetRenderer == null) continue;
+                if (!hasBounds)
+                {
+                    bounds = targetRenderer.bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(targetRenderer.bounds);
+                }
+            }
+
+            return bounds;
         }
 
         private static GameObject CreateProjectilePrefab()
@@ -362,23 +583,46 @@ namespace ColorFun.Editor
         {
             string path = $"{NetPrefabsDir}/CharacterSelectNetworkPlayer.prefab";
             var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null
-                && existing.GetComponent<NetworkObject>() != null
-                && existing.GetComponent<CharacterSelectNetworkPlayer>() != null)
-                return existing.GetComponent<NetworkObject>();
-
             GameObject prefabContents = existing != null
                 ? PrefabUtility.LoadPrefabContents(path)
                 : new GameObject("CharacterSelectNetworkPlayer");
             try
             {
-                if (prefabContents.GetComponent<NetworkObject>() == null)
-                    prefabContents.AddComponent<NetworkObject>();
-                if (prefabContents.GetComponent<CharacterSelectNetworkPlayer>() == null)
-                    prefabContents.AddComponent<CharacterSelectNetworkPlayer>();
+                RemoveMissingScriptsRecursively(prefabContents);
 
+                NetworkObject networkObject = prefabContents.GetComponent<NetworkObject>();
+                if (networkObject == null)
+                    networkObject = prefabContents.AddComponent<NetworkObject>();
+
+                CharacterSelectNetworkPlayer networkPlayer =
+                    prefabContents.GetComponent<CharacterSelectNetworkPlayer>();
+                if (networkPlayer == null)
+                    networkPlayer = prefabContents.AddComponent<CharacterSelectNetworkPlayer>();
+
+                if (networkObject == null || networkPlayer == null)
+                {
+                    Debug.LogError("[ColorFunFlowSetupEditor] Could not restore required components on CharacterSelectNetworkPlayer.prefab.");
+                    return null;
+                }
+
+                EditorUtility.SetDirty(prefabContents);
                 GameObject saved = PrefabUtility.SaveAsPrefabAsset(prefabContents, path);
-                return saved != null ? saved.GetComponent<NetworkObject>() : null;
+                if (saved == null)
+                {
+                    Debug.LogError($"[ColorFunFlowSetupEditor] Could not save prefab: {path}");
+                    return null;
+                }
+
+                AssetDatabase.SaveAssets();
+
+                NetworkObject savedNetworkObject = saved.GetComponent<NetworkObject>();
+                if (savedNetworkObject == null || saved.GetComponent<CharacterSelectNetworkPlayer>() == null)
+                {
+                    Debug.LogError("[ColorFunFlowSetupEditor] Saved prefab is missing NetworkObject or CharacterSelectNetworkPlayer.");
+                    return null;
+                }
+
+                return savedNetworkObject;
             }
             finally
             {
@@ -387,6 +631,15 @@ namespace ColorFun.Editor
                 else
                     Object.DestroyImmediate(prefabContents);
             }
+        }
+
+        private static void RemoveMissingScriptsRecursively(GameObject target)
+        {
+            if (target == null) return;
+
+            GameObjectUtility.RemoveMonoBehavioursWithMissingScript(target);
+            for (int i = 0; i < target.transform.childCount; i++)
+                RemoveMissingScriptsRecursively(target.transform.GetChild(i).gameObject);
         }
 
         private static void RebuildAndValidatePrefabTable(

@@ -53,9 +53,10 @@ namespace ColorFun.Player
         [SerializeField, Min(0f)] private float projectileCooldown = 0.45f;
         [SerializeField, Min(0.1f)] private float projectileSpawnForward = 1.2f;
         [SerializeField, Min(0.1f)] private float projectileSpawnHeight = 0.9f;
+        [SerializeField] private Transform blasterMuzzle;
 
         [Header("Hazard & Ghost Prefab")]
-        [SerializeField] private float fallDeathY = -3.2f;
+        [SerializeField] private float fallDeathY = -3.5f;
         [SerializeField] private NetworkPrefabRef ghostPrefab;
 
         [Header("Modular Visual & Collider References")]
@@ -458,15 +459,19 @@ namespace ColorFun.Player
                 return;
             }
 
-            Vector3 direction = transform.forward;
+            Vector3 direction = blasterMuzzle != null
+                ? blasterMuzzle.forward
+                : transform.forward;
             direction.y = 0f;
             if (direction.sqrMagnitude < 0.001f)
                 direction = Vector3.forward;
             direction.Normalize();
 
-            Vector3 spawnPosition = transform.position
-                + transform.forward * projectileSpawnForward
-                + Vector3.up * projectileSpawnHeight;
+            Vector3 spawnPosition = blasterMuzzle != null
+                ? blasterMuzzle.position
+                : transform.position
+                    + transform.forward * projectileSpawnForward
+                    + Vector3.up * projectileSpawnHeight;
             Quaternion rotation = Quaternion.LookRotation(direction, Vector3.up);
             NetworkObject spawnedObject = Runner.Spawn(projectilePrefab, spawnPosition, rotation);
             if (spawnedObject == null)
@@ -659,10 +664,9 @@ namespace ColorFun.Player
             EquippedPowerUp = PowerUpType.None;
             PowerUpCharges = 0;
 
-            if (_gameManager != null)
-            {
-                _gameManager.ReportPlayerEliminated(Object.InputAuthority);
-            }
+            if (_gameManager == null)
+                _gameManager = GameManagerNetworked.Instance ?? FindAnyObjectByType<GameManagerNetworked>();
+            _gameManager?.ReportPlayerEliminated(Object.InputAuthority);
 
             SpawnGhostForEliminatedPlayer();
 
@@ -676,6 +680,39 @@ namespace ColorFun.Player
                 IsInLobby = false;
                 ApplyAliveVisualState(false);
             }
+        }
+
+        private void OnTriggerEnter(Collider other)
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority &&
+                IsAlive && IsHazardPit(other))
+            {
+                EliminateByHazard("HazardPit");
+            }
+        }
+
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (Object != null && Object.IsValid && Object.HasStateAuthority &&
+                IsAlive && hit != null && IsHazardPit(hit.collider))
+            {
+                EliminateByHazard("HazardPit");
+            }
+        }
+
+        private static bool IsHazardPit(Collider collider)
+        {
+            if (collider == null) return false;
+
+            Transform current = collider.transform;
+            while (current != null)
+            {
+                if (string.Equals(current.name, "HazardPit", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                current = current.parent;
+            }
+
+            return false;
         }
 
         private void SpawnGhostForEliminatedPlayer()

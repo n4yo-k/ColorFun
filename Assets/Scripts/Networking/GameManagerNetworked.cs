@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Fusion;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using ColorFun.Core;
 using ColorFun.Grid;
 using ColorFun.Maps;
@@ -90,6 +92,7 @@ namespace ColorFun.Networking
         private ChangeDetector _changeDetector;
         private bool _collapseFallTriggeredThisRound;
         private bool _lobbyInitialized;
+        private bool _isReturningToMainMenu;
         private float _gameplayMusicBaseVolume;
         private readonly Dictionary<PlayerRef, string> _playerNames = new Dictionary<PlayerRef, string>();
         private bool HasActiveStateAuthority =>
@@ -111,6 +114,73 @@ namespace ColorFun.Networking
                 gameplayMusic.Stop();
             if (Instance == this)
                 Instance = null;
+        }
+
+        private void Update()
+        {
+            if (IsEscapePressed())
+                ReturnToMainMenu();
+        }
+
+        private static bool IsEscapePressed()
+        {
+            bool pressed = false;
+#if ENABLE_INPUT_SYSTEM
+            UnityEngine.InputSystem.Keyboard keyboard = UnityEngine.InputSystem.Keyboard.current;
+            pressed = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            pressed |= Input.GetKeyDown(KeyCode.Escape);
+#endif
+            return pressed;
+        }
+
+        public async void ReturnToMainMenu()
+        {
+            if (_isReturningToMainMenu) return;
+            _isReturningToMainMenu = true;
+
+            Time.timeScale = 1f;
+            if (gameplayMusic != null)
+                gameplayMusic.Stop();
+
+            NetworkRunner[] runners = FindObjectsByType<NetworkRunner>(FindObjectsInactive.Include);
+            NetworkObject[] networkObjects = FindObjectsByType<NetworkObject>(FindObjectsInactive.Include);
+            for (int i = 0; i < runners.Length; i++)
+            {
+                NetworkRunner runner = runners[i];
+                if (runner == null) continue;
+
+                if (runner.IsRunning)
+                {
+                    try
+                    {
+                        await runner.Shutdown();
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogException(exception, runner);
+                    }
+                }
+
+                if (runner != null)
+                    Destroy(runner.gameObject);
+            }
+
+            for (int i = 0; i < networkObjects.Length; i++)
+            {
+                NetworkObject networkObject = networkObjects[i];
+                if (networkObject != null &&
+                    networkObject.gameObject.scene.name == "DontDestroyOnLoad")
+                {
+                    Destroy(networkObject.gameObject);
+                }
+            }
+
+            GameSessionConfig.IsMultiplayer = false;
+            GameSessionConfig.IsHost = true;
+            GameSessionConfig.RoomName = "ColorFunRoom";
+            SceneManager.LoadScene("MainMenu");
         }
 
         private void ResetPlayerSlotsToNone()
@@ -333,15 +403,26 @@ namespace ColorFun.Networking
 
         public void ReportPlayerEliminated(PlayerRef player)
         {
-            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
-            if (CurrentState == MatchState.WaitingForPlayers || CurrentState == MatchState.GameOver) return;
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority || !player.IsValid) return;
 
             int slot = FindPlayerSlot(player);
+            if (slot == -1)
+            {
+                RegisterPlayer(player);
+                slot = FindPlayerSlot(player);
+            }
+
             if (slot != -1 && PlayerAliveStates[slot])
             {
                 PlayerAliveStates.Set(slot, false);
                 RecalculatePlayerCounts();
-                EvaluateVictoryCondition();
+                OnLobbyUpdated?.Invoke();
+
+                if (CurrentState != MatchState.WaitingForPlayers &&
+                    CurrentState != MatchState.GameOver)
+                {
+                    EvaluateVictoryCondition();
+                }
             }
         }
 
@@ -625,11 +706,18 @@ namespace ColorFun.Networking
                 : totalConnected == 1 && (GameSessionConfig.IsMultiplayer ? aliveCount <= 1 : aliveCount == 0);
             if (!shouldEnd) return false;
 
-            PlayerRef resultPlayer = lastAlive.IsValid
+            bool soloElimination = totalConnected == 1 &&
+                                   !GameSessionConfig.IsMultiplayer &&
+                                   aliveCount == 0;
+            PlayerRef resultPlayer = soloElimination
+                ? PlayerRef.None
+                : lastAlive.IsValid
                 ? lastAlive
                 : totalConnected == 1 ? lastConnected : PlayerRef.None;
             WinnerPlayer = resultPlayer;
-            WinnerName = resultPlayer.IsValid && _playerNames.TryGetValue(resultPlayer, out string name)
+            WinnerName = soloElimination
+                ? "Sin sobrevivientes"
+                : resultPlayer.IsValid && _playerNames.TryGetValue(resultPlayer, out string name)
                 ? name
                 : (resultPlayer.IsValid ? resultPlayer.ToString() : "Empate");
             WinnerCharacterName = GetCharacterName(resultPlayer);

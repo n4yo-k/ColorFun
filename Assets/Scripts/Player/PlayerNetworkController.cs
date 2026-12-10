@@ -100,6 +100,7 @@ namespace ColorFun.Player
         public event Action OnPlayerEliminated;
 
         private NetworkCharacterController _ncc;
+        private Renderer[] _visualRenderers;
         private TileGridNetworked _tileGrid;
         private GameManagerNetworked _gameManager;
         private MapManager _mapManager;
@@ -123,11 +124,51 @@ namespace ColorFun.Player
         {
             _ncc = GetComponent<NetworkCharacterController>();
             _baseGravity = _ncc.gravity;
+            _visualRenderers = GetComponentsInChildren<Renderer>(true);
+            NormalizeVisualScale();
+
             if (characterAnimator == null)
             {
                 characterAnimator = GetComponentInChildren<Animator>();
             }
             CacheAnimatorParameters();
+        }
+
+        private void NormalizeVisualScale()
+        {
+            if (_visualRenderers == null || _visualRenderers.Length == 0) return;
+
+            Bounds bounds = _visualRenderers[0].bounds;
+            for (int i = 1; i < _visualRenderers.Length; i++)
+            {
+                if (_visualRenderers[i] != null)
+                    bounds.Encapsulate(_visualRenderers[i].bounds);
+            }
+
+            if (bounds.size.y >= 0.5f || bounds.size.y <= 0.001f) return;
+            if (transform.childCount == 0)
+            {
+                Debug.LogError($"[{nameof(PlayerNetworkController)}] {name} has a tiny model but no visual child hierarchy to scale.", this);
+                return;
+            }
+
+            float scaleFactor = 1.8f / bounds.size.y;
+            CharacterController characterController = GetComponent<CharacterController>();
+            float targetBottom = characterController != null
+                ? transform.TransformPoint(
+                    characterController.center - Vector3.up * (characterController.height * 0.5f)).y
+                : transform.position.y;
+            float scaledBottom = transform.position.y
+                + (bounds.min.y - transform.position.y) * scaleFactor;
+            float verticalOffset = targetBottom - scaledBottom;
+
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform visualRoot = transform.GetChild(i);
+                visualRoot.localPosition *= scaleFactor;
+                visualRoot.localScale *= scaleFactor;
+                visualRoot.position += Vector3.up * verticalOffset;
+            }
         }
 
         public override void Spawned()
@@ -931,7 +972,20 @@ namespace ColorFun.Player
 
         private void ApplyAliveVisualState(bool alive)
         {
-            if (liveVisualsRoot != null) liveVisualsRoot.SetActive(alive || IsInLobby);
+            bool visible = alive || IsInLobby;
+            if (liveVisualsRoot != null)
+            {
+                liveVisualsRoot.SetActive(visible);
+            }
+            else if (_visualRenderers != null)
+            {
+                for (int i = 0; i < _visualRenderers.Length; i++)
+                {
+                    if (_visualRenderers[i] != null)
+                        _visualRenderers[i].enabled = visible;
+                }
+            }
+
             if (hitboxCollider != null) hitboxCollider.enabled = alive;
 
             CharacterController cc = GetComponent<CharacterController>();

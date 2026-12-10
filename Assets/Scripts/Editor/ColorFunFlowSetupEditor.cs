@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using Fusion;
+using Fusion.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
@@ -30,8 +31,11 @@ namespace ColorFun.Editor
             EnsureDir(NetPrefabsDir);
 
             var controller = CreateAnimatorController();
+            if (controller == null) return;
             var charPrefabs = CreateCharacterPrefabs(controller);
+            if (charPrefabs == null) return;
             var netPlayerPrefab = CreateNetworkPlayerPrefab();
+            if (netPlayerPrefab == null) return;
 
             SetupMainMenuScene();
             CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
@@ -39,6 +43,7 @@ namespace ColorFun.Editor
             SetupBuildSettings();
 
             AssetDatabase.SaveAssets();
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Setup complete!");
         }
@@ -51,13 +56,17 @@ namespace ColorFun.Editor
             EnsureDir(NetPrefabsDir);
 
             var controller = CreateAnimatorController();
+            if (controller == null) return;
             var charPrefabs = CreateCharacterPrefabs(controller);
+            if (charPrefabs == null) return;
             var netPlayerPrefab = CreateNetworkPlayerPrefab();
+            if (netPlayerPrefab == null) return;
 
             CreateCharacterSelectScene(charPrefabs, netPlayerPrefab);
             SetupSampleScene(charPrefabs);
 
             AssetDatabase.SaveAssets();
+            RebuildAndValidatePrefabTable(charPrefabs, netPlayerPrefab);
             AssetDatabase.Refresh();
             Debug.Log("[ColorFunFlowSetupEditor] Current character and gameplay setup complete!");
         }
@@ -87,6 +96,11 @@ namespace ColorFun.Editor
             var idleClip = LoadFirstClip($"{AnimationsDir}/Idle.fbx");
             var runClip = LoadFirstClip($"{AnimationsDir}/Standard Run.fbx");
             var punchClip = LoadFirstClip($"{AnimationsDir}/Cross Punch.fbx");
+            if (idleClip == null)
+            {
+                Debug.LogError($"Idle animation clip not found at {AnimationsDir}/Idle.fbx");
+                return null;
+            }
 
             EnsureAnimatorParameter(controller, "Speed", AnimatorControllerParameterType.Float);
             EnsureAnimatorParameter(controller, "Grounded", AnimatorControllerParameterType.Bool);
@@ -141,29 +155,42 @@ namespace ColorFun.Editor
 
         private static GameObject[] CreateCharacterPrefabs(AnimatorController controller)
         {
+            if (controller == null)
+            {
+                Debug.LogError("[ColorFunFlowSetupEditor] No se pudo crear CharacterBaseController.");
+                return null;
+            }
+
             string[] names = GameSessionConfig.CharacterNames;
             var prefabs = new GameObject[names.Length];
+            var models = new GameObject[names.Length];
 
             for (int i = 0; i < names.Length; i++)
             {
                 string charName = names[i];
                 string fbxPath = $"{CharactersDir}/{charName}/{charName}.fbx";
-                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
-                if (fbx == null)
+                models[i] = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (models[i] == null)
                 {
-                    Debug.LogWarning($"FBX not found at {fbxPath}");
-                    continue;
+                    Debug.LogError($"[ColorFunFlowSetupEditor] FBX vigente no encontrado: {fbxPath}. No se actualizarán las escenas.");
+                    return null;
                 }
+            }
 
-                var instance = Object.Instantiate(fbx);
+            for (int i = 0; i < names.Length; i++)
+            {
+                string charName = names[i];
+                var instance = Object.Instantiate(models[i]);
                 instance.name = charName;
 
-                var animator = instance.GetComponent<Animator>();
+                var animator = instance.GetComponentInChildren<Animator>(true);
                 if (animator == null) animator = instance.AddComponent<Animator>();
                 animator.runtimeAnimatorController = controller;
+                animator.applyRootMotion = false;
 
-                if (instance.GetComponent<CharacterController>() == null)
-                    instance.AddComponent<CharacterController>();
+                CharacterController characterController = instance.GetComponent<CharacterController>();
+                if (characterController == null)
+                    characterController = instance.AddComponent<CharacterController>();
                 if (instance.GetComponent<NetworkObject>() == null)
                     instance.AddComponent<NetworkObject>();
                 if (instance.GetComponent<PlayerNetworkController>() == null)
@@ -174,6 +201,11 @@ namespace ColorFun.Editor
                 string prefabPath = $"{PrefabsDir}/{charName}.prefab";
                 prefabs[i] = PrefabUtility.SaveAsPrefabAsset(instance, prefabPath);
                 Object.DestroyImmediate(instance);
+                if (prefabs[i] == null)
+                {
+                    Debug.LogError($"[ColorFunFlowSetupEditor] No se pudo guardar el prefab: {prefabPath}");
+                    return null;
+                }
             }
 
             return prefabs;
@@ -212,15 +244,57 @@ namespace ColorFun.Editor
         {
             string path = $"{NetPrefabsDir}/CharacterSelectNetworkPlayer.prefab";
             var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null)
+            if (existing != null
+                && existing.GetComponent<NetworkObject>() != null
+                && existing.GetComponent<CharacterSelectNetworkPlayer>() != null)
                 return existing.GetComponent<NetworkObject>();
 
-            var go = new GameObject("CharacterSelectNetworkPlayer");
-            var netObj = go.AddComponent<NetworkObject>();
-            go.AddComponent<CharacterSelectNetworkPlayer>();
-            var saved = PrefabUtility.SaveAsPrefabAsset(go, path);
-            Object.DestroyImmediate(go);
-            return saved.GetComponent<NetworkObject>();
+            GameObject prefabContents = existing != null
+                ? PrefabUtility.LoadPrefabContents(path)
+                : new GameObject("CharacterSelectNetworkPlayer");
+            try
+            {
+                if (prefabContents.GetComponent<NetworkObject>() == null)
+                    prefabContents.AddComponent<NetworkObject>();
+                if (prefabContents.GetComponent<CharacterSelectNetworkPlayer>() == null)
+                    prefabContents.AddComponent<CharacterSelectNetworkPlayer>();
+
+                GameObject saved = PrefabUtility.SaveAsPrefabAsset(prefabContents, path);
+                return saved != null ? saved.GetComponent<NetworkObject>() : null;
+            }
+            finally
+            {
+                if (existing != null)
+                    PrefabUtility.UnloadPrefabContents(prefabContents);
+                else
+                    Object.DestroyImmediate(prefabContents);
+            }
+        }
+
+        private static void RebuildAndValidatePrefabTable(
+            GameObject[] characterPrefabs, NetworkObject characterSelectPrefab)
+        {
+            NetworkProjectConfigUtilities.RebuildPrefabTable();
+            bool allRegistered = true;
+
+            for (int i = 0; i < characterPrefabs.Length; i++)
+            {
+                string path = AssetDatabase.GetAssetPath(characterPrefabs[i]);
+                if (NetworkProjectConfigUtilities.TryGetPrefabId(path, out _)) continue;
+
+                Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el prefab de personaje: {path}");
+                allRegistered = false;
+            }
+
+            string networkPlayerPath = AssetDatabase.GetAssetPath(characterSelectPrefab.gameObject);
+            if (!NetworkProjectConfigUtilities.TryGetPrefabId(networkPlayerPath, out _))
+            {
+                Debug.LogError($"[ColorFunFlowSetupEditor] Fusion no registró el prefab de selección: {networkPlayerPath}");
+                allRegistered = false;
+            }
+
+            if (allRegistered)
+                Debug.Log("[ColorFunFlowSetupEditor] Fusion registró los cuatro personajes y CharacterSelectNetworkPlayer.");
         }
 
         private static void SetupMainMenuScene()

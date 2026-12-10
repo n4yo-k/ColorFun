@@ -67,13 +67,14 @@ namespace ColorFun.UI
             }
 
             if (hostButton != null)
-                hostButton.onClick.AddListener(() => ShowFusionUnavailable());
+                hostButton.onClick.AddListener(() => StartMultiplayerGame(true));
             if (joinButton != null)
-                joinButton.onClick.AddListener(() => ShowFusionUnavailable());
+                joinButton.onClick.AddListener(() => StartMultiplayerGame(false));
             if (readyStartButton != null)
             {
-                readyStartButton.interactable = false;
-                readyStartButton.onClick.AddListener(() => ShowFusionUnavailable());
+                readyStartButton.interactable = isMultiplayer;
+                readyStartButton.onClick.AddListener(() =>
+                    StartMultiplayerGame(GameSessionConfig.IsHost));
             }
 
             int defaultCharacterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
@@ -82,8 +83,6 @@ namespace ColorFun.UI
             else
                 Debug.LogError("[CharacterSelectController] Asigna al menos un prefab vigente (Aqua, Denia, Mel o PR).", this);
 
-            if (isMultiplayer)
-                ShowFusionUnavailable();
         }
 
         private void OnDestroy()
@@ -110,9 +109,16 @@ namespace ColorFun.UI
 
             if (previewSpawnPoint != null)
             {
+                CharacterController characterController =
+                    _currentCharacterPrefabs[resolvedIndex].GetComponent<CharacterController>();
+                float previewHeightOffset = characterController != null
+                    ? characterController.height * 0.5f - characterController.center.y
+                    : 0f;
                 _currentPreview = Instantiate(_currentCharacterPrefabs[resolvedIndex],
-                    previewSpawnPoint.position, previewSpawnPoint.rotation);
+                    previewSpawnPoint.position + Vector3.up * previewHeightOffset,
+                    previewSpawnPoint.rotation);
 
+                EnsurePreviewVisible(_currentPreview);
                 NetworkObjectCleanup.RemovePreviewNetworkObject(_currentPreview);
                 Animator animator = _currentPreview.GetComponentInChildren<Animator>();
                 PlayIdle(animator);
@@ -133,6 +139,27 @@ namespace ColorFun.UI
                             ? new Color(0.16f, 0.22f, 0.34f, 0.92f)
                             : new Color(0.12f, 0.14f, 0.2f, 0.72f);
             }
+        }
+
+        private static void EnsurePreviewVisible(GameObject preview)
+        {
+            Transform[] transforms = preview.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                if (!transforms[i].gameObject.activeSelf)
+                    transforms[i].gameObject.SetActive(true);
+            }
+
+            Renderer[] renderers = preview.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] == null) continue;
+                renderers[i].enabled = true;
+                renderers[i].forceRenderingOff = false;
+            }
+
+            if (renderers.Length == 0)
+                Debug.LogError($"[CharacterSelectController] {preview.name} has no renderers to display.", preview);
         }
 
         private void BuildCharacterRoster()
@@ -643,15 +670,35 @@ namespace ColorFun.UI
 
             GameSessionConfig.SelectedCharacterIndex = characterIndex;
             GameSessionConfig.IsMultiplayer = false;
+            GameSessionConfig.IsHost = true;
             SceneManager.LoadScene(sampleSceneBuildIndex);
         }
 
-        private void ShowFusionUnavailable()
+        private void StartMultiplayerGame(bool host)
         {
+            int characterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
+            if (characterIndex < 0)
+            {
+                Debug.LogError("[CharacterSelectController] No hay prefabs vigentes asignados para iniciar Multijugador.", this);
+                return;
+            }
+
+            GameSessionConfig.SelectedCharacterIndex = characterIndex;
+            GameSessionConfig.IsMultiplayer = true;
+            GameSessionConfig.IsHost = host;
+            GameSessionConfig.RoomName = roomNameInput != null
+                ? roomNameInput.text.Trim()
+                : string.Empty;
+            if (string.IsNullOrWhiteSpace(GameSessionConfig.RoomName))
+                GameSessionConfig.RoomName = "ColorFunRoom";
+
             if (multiplayerStatusText != null)
-                multiplayerStatusText.text =
-                    "Photon Fusion 2 no está instalado/configurado en este proyecto. La sesión no se iniciará.";
-            Debug.LogError("No se puede iniciar Multijugador: falta integrar Photon Fusion 2 y su NetworkRunner.", this);
+                multiplayerStatusText.text = host ? "Creando sala..." : "Conectando...";
+
+            if (hostButton != null) hostButton.interactable = false;
+            if (joinButton != null) joinButton.interactable = false;
+            if (readyStartButton != null) readyStartButton.interactable = false;
+            SceneManager.LoadScene(sampleSceneBuildIndex);
         }
     }
 

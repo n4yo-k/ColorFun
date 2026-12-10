@@ -1,4 +1,5 @@
 using UnityEngine;
+using Fusion;
 
 namespace ColorFun.Player
 {
@@ -13,6 +14,8 @@ namespace ColorFun.Player
         [SerializeField] private float smoothSpeed = 6f;
         [SerializeField] private float fieldOfView = 60f;
 
+        private bool _hasSnappedToTarget;
+
         private void Awake()
         {
             if (TryGetComponent<Camera>(out var cam))
@@ -23,29 +26,68 @@ namespace ColorFun.Player
 
         public void SetTarget(Transform newTarget)
         {
+            if (newTarget == null) return;
             target = newTarget;
+            SnapToTarget();
         }
 
         private void LateUpdate()
         {
             if (target == null || !target.gameObject.activeInHierarchy)
-{
-    target = null;
-    var players = FindObjectsByType<PlayerNetworkController>(FindObjectsSortMode.None);
-    foreach (var p in players)
-    {
-        if (p.Object != null && p.Object.HasInputAuthority)
-        {
-            target = p.transform;
-            break;
-        }
-    }
-    if (target == null) return;
-}
+            {
+                target = FindLocalPlayerTarget();
+                if (target == null) return;
+                SnapToTarget();
+            }
 
             Vector3 desiredPosition = target.position + offset;
-            transform.position = Vector3.Lerp(transform.position, desiredPosition, smoothSpeed * Time.deltaTime);
+            if (_hasSnappedToTarget)
+                transform.position = Vector3.Lerp(transform.position, desiredPosition, smoothSpeed * Time.deltaTime);
+            else
+                transform.position = desiredPosition;
+
+            ApplyCameraPitch();
+        }
+
+        private Transform FindLocalPlayerTarget()
+        {
+            foreach (NetworkRunner runner in NetworkRunner.Instances)
+            {
+                if (runner == null || !runner.IsRunning || !runner.LocalPlayer.IsValid) continue;
+
+                NetworkObject playerObject = runner.GetPlayerObject(runner.LocalPlayer);
+                if (playerObject != null && playerObject.IsValid)
+                {
+                    PlayerNetworkController controller = playerObject.GetComponent<PlayerNetworkController>();
+                    if (controller != null) return controller.transform;
+                }
+            }
+
+            PlayerNetworkController[] players =
+                FindObjectsByType<PlayerNetworkController>(FindObjectsInactive.Exclude);
+            foreach (PlayerNetworkController player in players)
+            {
+                if (player.Object != null && player.Object.HasInputAuthority)
+                    return player.transform;
+            }
+
+            return null;
+        }
+
+        private void SnapToTarget()
+        {
+            if (target == null) return;
+            transform.position = target.position + offset;
+            ApplyCameraPitch();
+            _hasSnappedToTarget = true;
+        }
+
+        private void ApplyCameraPitch()
+        {
             transform.LookAt(target.position + Vector3.up * 1.2f);
+            Vector3 angles = transform.eulerAngles;
+            angles.x = cameraPitch;
+            transform.rotation = Quaternion.Euler(angles);
         }
     }
 }

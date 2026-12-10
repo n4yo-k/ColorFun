@@ -637,6 +637,15 @@ MonoBehaviour:
   slimeOverrideMaterial: {fileID: 0}
   minSafeTilesPerRound: 12
   maxSafeTilesPerRound: 16
+  _TileColorIndices: 
+  _TileActiveStates: []
+  _TileSlimeStates: []
+  _TilePermanentInactiveStates: []
+  _SafeColorIndex: 0
+  _IsWarningActive:
+    RawValue: 0
+  _IsCollapsed:
+    RawValue: 0
 --- !u!4 &36308816
 Transform:
   m_ObjectHideFlags: 0
@@ -27520,6 +27529,7 @@ MonoBehaviour:
   timerBar: {fileID: 48678593}
   timerBarFillImage: {fileID: 962774096}
   livingPlayersText: {fileID: 481717524}
+  dashCooldownText: {fileID: 0}
   eliminatedPanelRoot: {fileID: 0}
   eliminatedPanelText: {fileID: 0}
   urgentPulseThreshold: 1.5
@@ -37154,6 +37164,7 @@ GameObject:
   - component: {fileID: 1017225059}
   - component: {fileID: 1017225060}
   - component: {fileID: 1017225061}
+  - component: {fileID: 1017225062}
   m_Layer: 0
   m_Name: Gameplay_Managers
   m_TagString: Untagged
@@ -37191,9 +37202,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.PowerUps.PowerUpSpawnerNetworked
   tileGrid: {fileID: 36308815}
   powerUpOrbPrefab:
-    Prefab: {fileID: 3979345684712463507, guid: 45b332cdad53c7c44b4ee82ffc3b094b, type: 3}
+    RawGuidValue: 00000000000000000000000000000000
   ectoplasmOrbPrefab:
-    Prefab: {fileID: 3608050286741716341, guid: f793ca473a40c364c88f08a8de8de63b, type: 3}
+    RawGuidValue: 00000000000000000000000000000000
   blasterVisualPrefab: {fileID: 0}
   hammerVisualPrefab: {fileID: 0}
   venomVisualPrefab: {fileID: 0}
@@ -37243,6 +37254,21 @@ MonoBehaviour:
   minPlayersToStart: 2
   allowSoloStartForTesting: 1
   autoStartWhenAllReady: 1
+  _CurrentState: 0
+  _ActiveBiome: 0
+  _CurrentStateTotalDuration: 0
+  _IsPreCollapseWarning:
+    RawValue: 0
+  _CurrentRoundNumber: 0
+  _LivingPlayersCount: 0
+  _ConnectedPlayersCount: 0
+  _WinnerName:
+    _length: 0
+    _data:
+      Data: 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  _ConnectedPlayers: []
+  _PlayerReadyStates: []
+  _PlayerAliveStates: []
 --- !u!114 &1017225046
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37303,6 +37329,11 @@ MonoBehaviour:
   magmaEmissionColor: {r: 3.5, g: 0.22, b: 0.025, a: 1}
   magmaPulseAmount: 0.45
   magmaPulseSpeed: 1.8
+  _IsLavaMapActive:
+    RawValue: 0
+  _IsOverheatWarningActive:
+    RawValue: 0
+  _OverheatedTileStates: []
 --- !u!114 &1017225050
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37456,6 +37487,7 @@ MonoBehaviour:
   hazardPitRenderer: {fileID: 2125082496}
   ringEmissionMultiplier: 1.4
   enableMapHotkeys: 1
+  _CurrentMapIndex: 0
 --- !u!114 &1017225053
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37469,6 +37501,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Maps.AcidMapMechanic
   acidPuddlePrefab: {fileID: 2562359083667575563, guid: f57e2449870fe10419b2f591194197aa, type: 3}
+  _IsAcidMapActive:
+    RawValue: 0
+  _AcidTileStates: []
 --- !u!114 &1017225054
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37485,6 +37520,8 @@ MonoBehaviour:
   decelerationMultiplier: 0.18
   runningFrostPrefab: {fileID: 8559512078089076705, guid: bdb57a70488eabb40ae877cdd70a2760, type: 3}
   jumpChimeClip: {fileID: 0}
+  _IsIceMapActive:
+    RawValue: 0
 --- !u!114 &1017225055
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37504,6 +37541,9 @@ MonoBehaviour:
   shockRadius: 0.32
   shockStunDuration: 1
   arcColor: {r: 0.29999998, g: 1.8000001, b: 2.5, a: 2.5}
+  _IsElectricMapActive:
+    RawValue: 0
+  _BeamTileIndices: 
 --- !u!114 &1017225056
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37522,6 +37562,9 @@ MonoBehaviour:
   bounceImpulse: 13
   gravityMultiplier: 0.7
   ringColor: {r: 2, g: 0.16, b: 1.7, a: 2}
+  _IsTrampolineMapActive:
+    RawValue: 0
+  _TrampolineTileStates: []
 --- !u!114 &1017225057
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37544,6 +37587,9 @@ MonoBehaviour:
   upwardImpactVelocity: 1.8
   hitStunDuration: 0.3
   playerHitCooldown: 0.85
+  _IsCyberSweepersActive:
+    RawValue: 0
+  _SynchronizedAngle: 0
 --- !u!114 &1017225058
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37560,6 +37606,8 @@ MonoBehaviour:
   baseAttractionAcceleration: 1.8
   closeRangeBonus: 1.2
   closeRangeRadius: 8
+  _IsAbyssMapActive:
+    RawValue: 0
 --- !u!114 &1017225059
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37575,6 +37623,11 @@ MonoBehaviour:
   windParticles: {fileID: 1411250316}
   windAcceleration: 5.5
   windGustClip: {fileID: 0}
+  _IsWindStormActive:
+    RawValue: 0
+  _IsWindGustActive:
+    RawValue: 0
+  _WindDirectionIndex: 0
 --- !u!114 &1017225060
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37591,6 +37644,12 @@ MonoBehaviour:
   colorPulseInterval: 1.5
   stableColorWindow: 2.5
   spotlightRotationDegreesPerSecond: 14
+  _IsNeonDiscoActive:
+    RawValue: 0
+  _IsColorShuffleActive:
+    RawValue: 0
+  _PulseCounter: 0
+  _SpotlightAngle: 0
 --- !u!114 &1017225061
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -37608,6 +37667,40 @@ MonoBehaviour:
   jumpWindParticlesPrefab: {fileID: 8260912860827916223, guid: ec2008678113fc048b368779b244f264, type: 3}
   jumpWindClip: {fileID: 0}
   ambientClip: {fileID: 0}
+  _IsFloatingIslandsActive:
+    RawValue: 0
+--- !u!114 &1017225062
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1017225040}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: -1552182283, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Runtime.dll::Fusion.NetworkObject
+  SortKey: 563364485
+  SendPriority: 1
+  EnableInterpolation: 1
+  Flags: 262146
+  NestedObjects: []
+  NetworkedBehaviours:
+  - {fileID: 1017225045}
+  - {fileID: 1017225044}
+  - {fileID: 1017225052}
+  - {fileID: 1017225049}
+  - {fileID: 1017225054}
+  - {fileID: 1017225053}
+  - {fileID: 1017225055}
+  - {fileID: 1017225056}
+  - {fileID: 1017225058}
+  - {fileID: 1017225057}
+  - {fileID: 1017225059}
+  - {fileID: 1017225060}
+  - {fileID: 1017225061}
+  ForceRemoteRenderTimeframe: 0
 --- !u!1 &1024600387
 GameObject:
   m_ObjectHideFlags: 0
@@ -43590,6 +43683,8 @@ GameObject:
   - component: {fileID: 1201199884}
   - component: {fileID: 1201199883}
   - component: {fileID: 1201199882}
+  - component: {fileID: 1201199886}
+  - component: {fileID: 1201199885}
   m_Layer: 0
   m_Name: Player_Local_Chibi
   m_TagString: Untagged
@@ -43646,6 +43741,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Player.PlayerNetworkController
   baseMoveSpeed: 8
   slimeSpeedMultiplier: 0.2
+  coyoteTime: 0.12
+  jumpBufferTime: 0.12
+  dashCooldown: 1.1
+  dashDuration: 0.16
+  dashSpeedMultiplier: 1.6
   tackleCooldown: 3
   tackleRange: 2.2
   tackleHorizontalForce: 15
@@ -43664,10 +43764,19 @@ MonoBehaviour:
   slimeZoneDuration: 6
   fallDeathY: -3.2
   ghostPrefab:
-    Prefab: {fileID: 188659140335649170, guid: 6da0080cf156b2d489330d9a2c18a2a3, type: 3}
+    RawGuidValue: 00000000000000000000000000000000
   liveVisualsRoot: {fileID: 0}
   hitboxCollider: {fileID: 1201199881}
   characterAnimator: {fileID: 0}
+  _IsAlive:
+    RawValue: 1
+  _IsInLobby:
+    RawValue: 0
+  _EquippedPowerUp: 0
+  _PowerUpCharges: 0
+  _TackleSwingCounter: 0
+  _PowerUpUseCounter: 0
+  _PowerUpPickupCounter: 0
 --- !u!143 &1201199881
 CharacterController:
   m_ObjectHideFlags: 0
@@ -43734,6 +43843,42 @@ MonoBehaviour:
   acceleration: 45
   braking: 25
   maxSpeed: 8
+  rotationSpeed: 15
+--- !u!114 &1201199885
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1201199877}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 1039544458, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Runtime.dll::Fusion.HitboxRoot
+  Config: 3
+  BroadRadius: 0
+  Offset: {x: 0, y: 0, z: 0}
+  GizmosColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+  Hitboxes: []
+--- !u!114 &1201199886
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1201199877}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 378411a89480da345945c2f888327a2d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fusion.Unity::Fusion.NetworkCharacterController
+  _stateAuthorityChangeErrorCorrectionDelta: 0
+  gravity: -20
+  jumpImpulse: 8
+  acceleration: 10
+  braking: 10
+  maxSpeed: 2
   rotationSpeed: 15
 --- !u!115 &1213374495
 MonoScript:
@@ -73314,10 +73459,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorFun.Core.GameCharacterSpawner
   characterPrefabs:
-  - {fileID: 2444661474496728443, guid: a1d4a9fec20562a49bd8d5cd4e18ef16, type: 3}
-  - {fileID: 0}
-  - {fileID: 3430614515827311256, guid: 06ba370282a4b5040afdb395f6eb0116, type: 3}
-  - {fileID: 0}
+  - {fileID: 2354010433967214755, guid: a1d4a9fec20562a49bd8d5cd4e18ef16, type: 3}
+  - {fileID: 8881772437598752481, guid: 94d74100d076e4542bf7c71f5ac00811, type: 3}
+  - {fileID: 9065363486417671259, guid: 06ba370282a4b5040afdb395f6eb0116, type: 3}
+  - {fileID: 5871157936478753527, guid: 910629171a93aa849a902e8743246127, type: 3}
   spawnPoints: []
 --- !u!4 &1677114783
 Transform:
@@ -79143,8 +79288,8 @@ ParticleSystem:
         m_RotationOrder: 4
     orbitalY:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 1.8
+      minMaxState: 0
+      scalar: 0
       minScalar: 0.8
       maxCurve:
         serializedVersion: 2

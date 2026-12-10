@@ -1706,8 +1706,8 @@ ParticleSystem:
         m_RotationOrder: 4
     orbitalY:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 2.8
+      minMaxState: 0
+      scalar: 0
       minScalar: 1.5
       maxCurve:
         serializedVersion: 2

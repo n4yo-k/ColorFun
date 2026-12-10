@@ -269,6 +269,20 @@ namespace ColorFun.Networking
             StartNewMatchInternal();
         }
 
+        public void HostStartMatchImmediately()
+        {
+            if (Runner == null || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+            if (CurrentState != MatchState.WaitingForPlayers) return;
+
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                if (ConnectedPlayers[i].IsValid)
+                    PlayerReadyStates.Set(i, true);
+            }
+
+            HostStartMatch();
+        }
+
         public bool CanStartMatch()
         {
             if (Runner == null || Object == null || !Object.IsValid)
@@ -284,8 +298,8 @@ namespace ColorFun.Networking
                 if (PlayerReadyStates[i]) ready++;
             }
 
-            // En modo prueba local con 1 solo jugador (Host), permitir iniciar directamente
-            if (allowSoloStartForTesting && connected <= 1)
+            // Solo la sesión local puede iniciar con un jugador; una partida Host/Client espera al mínimo configurado.
+            if (allowSoloStartForTesting && !GameSessionConfig.IsMultiplayer && connected <= 1)
                 return true;
 
             return connected >= minPlayersToStart && ready == connected;

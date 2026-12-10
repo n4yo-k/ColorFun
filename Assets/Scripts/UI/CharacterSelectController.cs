@@ -37,6 +37,13 @@ namespace ColorFun.UI
         private GameObject[] _currentCharacterPrefabs;
         private readonly List<Material> _previewMaterials = new List<Material>();
         private Text _selectedMapLabel;
+        private bool _pendingRoomHost;
+        private static string _pendingConnectionStatus;
+
+        public static void ReportConnectionFailure(string message)
+        {
+            _pendingConnectionStatus = message;
+        }
 
         private void Start()
         {
@@ -67,14 +74,19 @@ namespace ColorFun.UI
             }
 
             if (hostButton != null)
-                hostButton.onClick.AddListener(() => StartMultiplayerGame(true));
+                hostButton.onClick.AddListener(() => ShowRoomConfirmation(true));
             if (joinButton != null)
-                joinButton.onClick.AddListener(() => StartMultiplayerGame(false));
+                joinButton.onClick.AddListener(() => ShowRoomConfirmation(false));
             if (readyStartButton != null)
             {
-                readyStartButton.interactable = isMultiplayer;
-                readyStartButton.onClick.AddListener(() =>
-                    StartMultiplayerGame(GameSessionConfig.IsHost));
+                readyStartButton.interactable = true;
+                readyStartButton.gameObject.SetActive(false);
+                readyStartButton.onClick.AddListener(ConfirmRoomAndStart);
+            }
+            if (roomNameInput != null)
+            {
+                roomNameInput.text = string.Empty;
+                roomNameInput.gameObject.SetActive(false);
             }
 
             int defaultCharacterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
@@ -83,6 +95,12 @@ namespace ColorFun.UI
             else
                 Debug.LogError("[CharacterSelectController] Asigna al menos un prefab vigente (Aqua, Denia, Mel o PR).", this);
 
+            if (!string.IsNullOrEmpty(_pendingConnectionStatus))
+            {
+                if (multiplayerStatusText != null)
+                    multiplayerStatusText.text = _pendingConnectionStatus;
+                _pendingConnectionStatus = null;
+            }
         }
 
         private void OnDestroy()
@@ -674,7 +692,35 @@ namespace ColorFun.UI
             SceneManager.LoadScene(sampleSceneBuildIndex);
         }
 
-        private void StartMultiplayerGame(bool host)
+        private void ShowRoomConfirmation(bool host)
+        {
+            if (roomNameInput == null || readyStartButton == null)
+            {
+                if (multiplayerStatusText != null)
+                    multiplayerStatusText.text = "Falta asignar el campo de sala o el botón de confirmación.";
+                return;
+            }
+
+            _pendingRoomHost = host;
+            _pendingConnectionStatus = null;
+            roomNameInput.gameObject.SetActive(true);
+            readyStartButton.gameObject.SetActive(true);
+            SetButtonLabel(readyStartButton, host ? "Crear" : "Unirse");
+            if (multiplayerStatusText != null)
+                multiplayerStatusText.text = host
+                    ? "Escribe el nombre de la sala y confirma para crearla."
+                    : "Escribe el nombre o código de la sala y confirma para unirte.";
+            roomNameInput.ActivateInputField();
+        }
+
+        private static void SetButtonLabel(Button button, string label)
+        {
+            Text buttonText = button.GetComponentInChildren<Text>(true);
+            if (buttonText != null)
+                buttonText.text = label;
+        }
+
+        private void ConfirmRoomAndStart()
         {
             int characterIndex = ResolveAvailableCharacterIndex(GameSessionConfig.SelectedCharacterIndex);
             if (characterIndex < 0)
@@ -683,17 +729,25 @@ namespace ColorFun.UI
                 return;
             }
 
+            string roomName = roomNameInput != null ? roomNameInput.text.Trim() : string.Empty;
+            if (string.IsNullOrWhiteSpace(roomName))
+            {
+                if (multiplayerStatusText != null)
+                    multiplayerStatusText.text = "Escribe un nombre de sala antes de confirmar.";
+                if (roomNameInput != null)
+                    roomNameInput.ActivateInputField();
+                return;
+            }
+
             GameSessionConfig.SelectedCharacterIndex = characterIndex;
             GameSessionConfig.IsMultiplayer = true;
-            GameSessionConfig.IsHost = host;
-            GameSessionConfig.RoomName = roomNameInput != null
-                ? roomNameInput.text.Trim()
-                : string.Empty;
-            if (string.IsNullOrWhiteSpace(GameSessionConfig.RoomName))
-                GameSessionConfig.RoomName = "ColorFunRoom";
+            GameSessionConfig.IsHost = _pendingRoomHost;
+            GameSessionConfig.RoomName = roomName;
 
             if (multiplayerStatusText != null)
-                multiplayerStatusText.text = host ? "Creando sala..." : "Conectando...";
+                multiplayerStatusText.text = _pendingRoomHost
+                    ? $"Creando sala \"{roomName}\"..."
+                    : $"Buscando sala \"{roomName}\"...";
 
             if (hostButton != null) hostButton.interactable = false;
             if (joinButton != null) joinButton.interactable = false;

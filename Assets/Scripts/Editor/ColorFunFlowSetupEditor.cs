@@ -540,12 +540,12 @@ namespace ColorFun.Editor
             vlg.childForceExpandWidth = false;
             vlg.childForceExpandHeight = false;
 
-            var roomInput = CreateInputField(multiPanel.transform, "RoomNameInput", "ColorFunRoom");
+            var roomInput = CreateInputField(multiPanel.transform, "RoomNameInput", "Nombre o código de sala");
             roomInput.textComponent.color = Color.white;
             var hostBtn = CreateTextButton(multiPanel.transform, "Crear Sala (Host)", new Vector2(300f, 55f));
             var joinBtn = CreateTextButton(multiPanel.transform, "Unirse a Sala", new Vector2(300f, 55f));
             var mapDropdown = CreateDropdown(multiPanel.transform, "MapDropdown");
-            var readyBtn = CreateTextButton(multiPanel.transform, "Listo / Iniciar", new Vector2(300f, 65f));
+            var readyBtn = CreateTextButton(multiPanel.transform, "Confirmar", new Vector2(300f, 65f));
             var statusText = CreateText(multiPanel.transform, "StatusText", "Desconectado", Vector2.zero, 22);
 
             var ctrlGo = new GameObject("CharacterSelectController");
@@ -681,9 +681,23 @@ namespace ColorFun.Editor
             txt.fontSize = 20;
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
+            var placeholderGo = new GameObject("Placeholder", typeof(RectTransform), typeof(Text));
+            placeholderGo.transform.SetParent(go.transform, false);
+            var placeholderRect = placeholderGo.GetComponent<RectTransform>();
+            placeholderRect.anchorMin = Vector2.zero;
+            placeholderRect.anchorMax = Vector2.one;
+            placeholderRect.sizeDelta = new Vector2(-20f, -10f);
+            var placeholderText = placeholderGo.GetComponent<Text>();
+            placeholderText.text = placeholder;
+            placeholderText.color = new Color(0.55f, 0.6f, 0.7f, 1f);
+            placeholderText.fontSize = 20;
+            placeholderText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            placeholderText.raycastTarget = false;
+
             var input = go.GetComponent<InputField>();
             input.textComponent = txt;
-            input.text = placeholder;
+            input.placeholder = placeholderText;
+            input.text = string.Empty;
             return input;
         }
 

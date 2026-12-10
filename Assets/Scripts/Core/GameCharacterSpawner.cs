@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using ColorFun.Networking;
 using ColorFun.Player;
+using ColorFun.UI;
 
 namespace ColorFun.Core
 {
@@ -20,6 +21,7 @@ namespace ColorFun.Core
         private GameObject[] _currentCharacterPrefabs;
         private NetworkRunner _runner;
         private bool _sessionReady;
+        private bool _connectionFailureHandled;
 
         private IEnumerator Start()
         {
@@ -93,19 +95,21 @@ namespace ColorFun.Core
 
                 if (startTask.IsFaulted)
                 {
-                    Debug.LogException(startTask.Exception, this);
+                    ReturnToCharacterSelect(startTask.Exception != null
+                        ? startTask.Exception.GetBaseException().Message
+                        : "Fusion falló al iniciar la conexión.");
                     yield break;
                 }
                 if (startTask.IsCanceled)
                 {
-                    Debug.LogError("[GameCharacterSpawner] El inicio de Fusion fue cancelado.", this);
+                    ReturnToCharacterSelect("El inicio de Fusion fue cancelado.");
                     yield break;
                 }
 
                 StartGameResult startResult = startTask.Result;
                 if (!startResult.Ok)
                 {
-                    Debug.LogError($"[GameCharacterSpawner] No se pudo iniciar Fusion: {startResult.ShutdownReason}. {startResult.ErrorMessage}", this);
+                    ReturnToCharacterSelect($"{startResult.ShutdownReason}. {startResult.ErrorMessage}");
                     yield break;
                 }
             }
@@ -266,7 +270,10 @@ namespace ColorFun.Core
         public void OnConnectedToServer(NetworkRunner runner) { }
         public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason) { }
         public void OnConnectRequest(NetworkRunner runner, NetworkRunnerCallbackArgs.ConnectRequest request, byte[] token) { }
-        public void OnConnectFailed(NetworkRunner runner, NetAddress remoteAddress, NetConnectFailedReason reason) { }
+        public void OnConnectFailed(NetworkRunner runner, NetAddress remoteAddress, NetConnectFailedReason reason)
+        {
+            ReturnToCharacterSelect(reason.ToString());
+        }
         public void OnUserSimulationMessage(NetworkRunner runner, SimulationMessagePtr message) { }
         public void OnSessionListUpdated(NetworkRunner runner, List<SessionInfo> sessionList) { }
         public void OnCustomAuthenticationResponse(NetworkRunner runner, Dictionary<string, object> data) { }
@@ -275,5 +282,27 @@ namespace ColorFun.Core
         public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress) { }
         public void OnSceneLoadDone(NetworkRunner runner) { }
         public void OnSceneLoadStart(NetworkRunner runner) { }
+
+        private void ReturnToCharacterSelect(string details)
+        {
+            if (_connectionFailureHandled) return;
+            _connectionFailureHandled = true;
+            details = details ?? string.Empty;
+
+            bool missingRoom = !GameSessionConfig.IsHost &&
+                (details.IndexOf("32758", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 details.IndexOf("GameNotFound", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 details.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 details.IndexOf("does not exist", StringComparison.OrdinalIgnoreCase) >= 0);
+            string status = missingRoom
+                ? "No se encontró la sala (32758). Verifica el nombre y que el Host ya la haya creado."
+                : GameSessionConfig.IsHost
+                    ? "No se pudo crear la sala. Revisa tu conexión o prueba otro nombre."
+                    : "No se pudo conectar a la sala. Comprueba tu conexión e inténtalo de nuevo.";
+
+            Debug.LogError($"[GameCharacterSpawner] No se pudo iniciar Fusion: {details}", this);
+            CharacterSelectController.ReportConnectionFailure(status);
+            SceneManager.LoadScene("CharacterSelect");
+        }
     }
 }
